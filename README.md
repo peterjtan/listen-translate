@@ -1,12 +1,13 @@
-[![CMake CI](https://github.com/peterjtan/listen-translate/actions/workflows/cmake.yml/badge.svg)](https://github.com/peterjtan/listen-translate/actions/workflows/cmake.yml)
-
 # listen-translate
+
+[![CMake CI](https://github.com/peterjtan/listen-translate/actions/workflows/cmake.yml/badge.svg)](https://github.com/peterjtan/listen-translate/actions/workflows/cmake.yml)
 
 Live captions and translation for whatever your computer is playing, shown in an always-on-top,
 semi-transparent "lyrics" window. C++20, with a Slint UI and on-device speech recognition
 (Moonshine).
 
-Platforms: macOS 14.2+ (tested), Windows and Linux (code written, not yet built or tested).
+Platforms: macOS 14.2+ (tested). Windows and Linux build and pass the unit tests in CI, but the
+app itself hasn't been run on them yet.
 
 ## Build & run
 

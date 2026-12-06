@@ -19,7 +19,9 @@ clang-format -i <changed files>                           # style is enforced by
 - Dependencies come through CPM, cached in `cmake-cache/` (git-ignored). CPM itself is downloaded
   at configure time, pinned by hash. **All dependency versions are in the block at the top of
   `CMakeLists.txt`**; the download logic is in `cmake/*.cmake`.
-- Only macOS has been built and tested. Windows and Linux code exists but has never been built.
+- CI (`.github/workflows/cmake.yml`) builds and runs the unit tests on macOS, Windows and Linux.
+  The model test is skipped there. Only macOS has been run by hand; the app has never been run on
+  Windows or Linux.
 - Run the build and the tests after every change, and say plainly what was and wasn't verified
   (for example "not tested against the real API", "not seen on screen").
 
