@@ -1,3 +1,5 @@
+[![CMake CI](https://github.com/peterjtan/listen-translate/actions/workflows/cmake.yml/badge.svg)](https://github.com/peterjtan/listen-translate/actions/workflows/cmake.yml)
+
 # listen-translate
 
 Live captions and translation for whatever your computer is playing, shown in an always-on-top,
