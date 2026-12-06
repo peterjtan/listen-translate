@@ -1,0 +1,43 @@
+# Code style, applied by clang-format (format-on-save in VS Code / CLion, or run
+# `clang-format -i src/**/*.cpp src/**/*.h tests/*.cpp`).
+# Goal: airy, one-thing-per-line code that is easy to scan.
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 100
+
+# If a call or declaration doesn't fit on one line, put every argument on its own line,
+# with the closing bracket on its own line too:
+#   doSomething(
+#       firstArgument,
+#       secondArgument
+#   );
+AlignAfterOpenBracket: BlockIndent
+BinPackArguments: false
+BinPackParameters: OnePerLine
+AllowAllArgumentsOnNextLine: false
+AllowAllParametersOfDeclarationOnNextLine: false
+
+# Never squeeze bodies onto one line.
+AllowShortFunctionsOnASingleLine: None
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+AllowShortLambdasOnASingleLine: None
+AllowShortCaseLabelsOnASingleLine: false
+InsertBraces: true
+
+PointerAlignment: Left
+ReferenceAlignment: Left
+IncludeBlocks: Regroup
+SortIncludes: CaseSensitive
+
+# Constructor initializer lists: one member per line.
+#   MyClass::MyClass() :
+#       m_first(1),
+#       m_second(2) {
+PackConstructorInitializers: Never
+BreakConstructorInitializers: AfterColon
+
+# Keep the return type on the same line as the function name.
+BreakAfterReturnType: None
+PenaltyReturnTypeOnItsOwnLine: 1000

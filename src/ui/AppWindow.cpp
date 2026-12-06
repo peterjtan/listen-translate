@@ -1,0 +1,270 @@
+#include "ui/AppWindow.h"
+
+#include "audio/SystemAudioCapture.h"
+#include "ui/SettingsForm.h"
+
+#include <chrono>
+#include <magic_enum/magic_enum.hpp>
+
+namespace ui {
+
+namespace {
+
+// How long a problem stays on screen (the details are in the log file).
+constexpr std::chrono::seconds s_problemDisplayTime(5);
+
+// Parses colors written as "#RRGGBB". Returns `fallback` for anything else.
+slint::Color parseHexColor(const std::string& text, slint::Color fallback) {
+    bool looksValid = text.size() == 7 && text[0] == '#';
+    if (!looksValid) {
+        return fallback;
+    }
+    try {
+        unsigned long value = std::stoul(text.substr(1), nullptr, 16);
+        auto red = static_cast<uint8_t>((value >> 16) & 0xFF);
+        auto green = static_cast<uint8_t>((value >> 8) & 0xFF);
+        auto blue = static_cast<uint8_t>(value & 0xFF);
+        return slint::Color::from_rgb_uint8(red, green, blue);
+    } catch (const std::exception&) {
+        return fallback;
+    }
+}
+
+std::shared_ptr<slint::VectorModel<slint::SharedString>> toStringList(
+    const std::vector<std::string>& items
+) {
+    auto list = std::make_shared<slint::VectorModel<slint::SharedString>>();
+    for (const std::string& item : items) {
+        list->push_back(slint::SharedString(item));
+    }
+    return list;
+}
+
+template <typename Enum> std::vector<std::string> enumNames() {
+    std::vector<std::string> names;
+    for (std::string_view name : magic_enum::enum_names<Enum>()) {
+        names.push_back(std::string(name));
+    }
+    return names;
+}
+
+} // namespace
+
+void runOnUiThread(std::function<void()> task) {
+    slint::invoke_from_event_loop(std::move(task));
+}
+
+AppWindow::AppWindow(const Settings& settings) :
+    m_settings(settings),
+    m_overlay(Overlay::create()),
+    m_captionRows(std::make_shared<slint::VectorModel<CaptionLine>>()),
+    m_captionBoard(settings.overlay.maxLines) {
+    m_overlay->set_lines(m_captionRows);
+    applyAppearance();
+    connectOverlayCallbacks();
+}
+
+void AppWindow::run() {
+    m_overlay->run(); // returns when the window closes or quit is requested
+}
+
+void AppWindow::onPauseToggled(std::function<void()> handler) {
+    m_pauseToggledHandler = std::move(handler);
+}
+
+void AppWindow::onSettingsEdited(std::function<void(const Settings&)> handler) {
+    m_settingsEditedHandler = std::move(handler);
+}
+
+void AppWindow::applySettings(const Settings& settings) {
+    Settings oldSettings = m_settings;
+    m_settings = settings;
+    applyAppearance();
+
+    if (oldSettings.overlay.maxLines != m_settings.overlay.maxLines) {
+        m_captionBoard.setMaxLines(m_settings.overlay.maxLines);
+        showCaptions();
+    }
+}
+
+void AppWindow::setPaused(bool paused) {
+    m_overlay->set_paused(paused);
+}
+
+void AppWindow::showStatus(const std::string& message) {
+    m_overlay->set_status(slint::SharedString(message));
+}
+
+// ----- Captions -----
+
+void AppWindow::clearCaptions() {
+    m_captionBoard.clear();
+    showCaptions();
+}
+
+void AppWindow::showCaption(const Caption& caption) {
+    m_captionBoard.applyCaption(caption);
+    showCaptions();
+}
+
+void AppWindow::showTranslation(
+    uint64_t captionId,
+    uint64_t requestNumber,
+    const std::string& text
+) {
+    m_captionBoard.applyTranslation(captionId, requestNumber, text);
+    showCaptions();
+}
+
+void AppWindow::showCaptions() {
+    std::vector<DisplayLine> lines = m_captionBoard.displayLines();
+
+    // Remove or add rows so the counts match, then update only the rows whose content changed,
+    // so the UI redraws as little as possible.
+    while (m_captionRows->row_count() > lines.size()) {
+        m_captionRows->erase(0);
+    }
+    while (m_captionRows->row_count() < lines.size()) {
+        m_captionRows->push_back(CaptionLine{});
+    }
+
+    for (size_t index = 0; index < lines.size(); index++) {
+        CaptionLine row;
+        row.stable = slint::SharedString(lines[index].stable);
+        row.tentative = slint::SharedString(lines[index].tentative);
+        row.translation = slint::SharedString(lines[index].translation);
+        row.is_final = lines[index].isFinal;
+
+        bool unchanged = m_captionRows->row_data(index) == row;
+        if (!unchanged) {
+            m_captionRows->set_row_data(index, row);
+        }
+    }
+}
+
+// ----- Problems -----
+
+void AppWindow::showProblem(bool isError, const std::string& summary) {
+    // A warning doesn't replace an error that is still on screen.
+    bool errorShown = m_overlay->get_problem_is_error() && !m_overlay->get_problem().empty();
+    if (!isError && errorShown) {
+        return;
+    }
+
+    m_overlay->set_problem(slint::SharedString(summary));
+    m_overlay->set_problem_is_error(isError);
+    m_problemTimer.start(slint::TimerMode::SingleShot, s_problemDisplayTime, [&]() {
+        dismissProblem();
+    });
+}
+
+void AppWindow::dismissProblem() {
+    m_problemTimer.stop();
+    m_overlay->set_problem("");
+    m_overlay->set_problem_is_error(false);
+}
+
+// ----- Caption window -----
+
+void AppWindow::connectOverlayCallbacks() {
+    m_overlay->on_drag_moved([&](float deltaX, float deltaY) {
+        moveWindowBy(deltaX, deltaY);
+    });
+    m_overlay->on_open_settings([&]() {
+        openSettingsWindow();
+    });
+    m_overlay->on_toggle_pause([&]() {
+        if (m_pauseToggledHandler) {
+            m_pauseToggledHandler();
+        }
+    });
+    m_overlay->on_quit([]() {
+        slint::quit_event_loop();
+    });
+    m_overlay->on_dismiss_problem([&]() {
+        dismissProblem();
+    });
+}
+
+void AppWindow::moveWindowBy(float deltaX, float deltaY) {
+    // The UI reports the movement in logical pixels; the window position is in physical pixels
+    // (they differ on high-resolution screens).
+    slint::Window& window = m_overlay->window();
+    float scale = window.scale_factor();
+    slint::PhysicalPosition position = window.position();
+    position.x += static_cast<int32_t>(deltaX * scale);
+    position.y += static_cast<int32_t>(deltaY * scale);
+    window.set_position(position);
+}
+
+void AppWindow::applyAppearance() {
+    const OverlaySettings& appearance = m_settings.overlay;
+    slint::Color white = slint::Color::from_rgb_uint8(255, 255, 255);
+    slint::Color softYellow = slint::Color::from_rgb_uint8(255, 217, 102);
+
+    m_overlay->set_bg_opacity(appearance.opacity);
+    m_overlay->set_font_size(appearance.fontSize);
+    m_overlay->set_translation_font_size(appearance.translationFontSize);
+    m_overlay->set_caption_width(appearance.width);
+    m_overlay->set_show_original(appearance.showOriginal);
+    m_overlay->set_show_translation(appearance.showTranslation);
+    m_overlay->set_text_color(parseHexColor(appearance.textColor, white));
+    m_overlay->set_translation_color(parseHexColor(appearance.translationColor, softYellow));
+}
+
+// ----- Settings window -----
+
+void AppWindow::openSettingsWindow() {
+    if (m_settingsWindowVisible) {
+        (*m_settingsWindow)->show(); // already open: just bring it forward
+        return;
+    }
+
+    // A new window each time, so it starts from the current settings.
+    m_settingsWindow = SettingsWindow::create();
+    slint::ComponentHandle<SettingsWindow>& window = *m_settingsWindow;
+
+    std::vector<std::string> devices = {s_systemDefaultDevice};
+    for (const std::string& device : SystemAudioCapture::listDevices()) {
+        devices.push_back(device);
+    }
+    window->set_devices(toStringList(devices));
+    window->set_models(toStringList(enumNames<MoonshineModel>()));
+    window->set_translators(toStringList(translatorChoices()));
+    window->set_openai_compatible_translator(slint::SharedString(openAiCompatibleChoice()));
+    window->set_s(settingsToForm(m_settings));
+
+    window->on_apply([&](const UiSettings& form) {
+        onSettingsFormChanged(form);
+    });
+    window->on_close_clicked([&]() {
+        closeSettingsWindow();
+    });
+    // The window's own close button.
+    window->window().on_close_requested([&]() {
+        closeSettingsWindow();
+        return slint::CloseRequestResponse::HideWindow;
+    });
+
+    // The caption window floats above everything and would otherwise cover the settings.
+    m_overlay->set_stay_on_top(false);
+    window->show();
+    m_settingsWindowVisible = true;
+}
+
+void AppWindow::closeSettingsWindow() {
+    if (m_settingsWindow.has_value()) {
+        (*m_settingsWindow)->hide();
+    }
+    m_settingsWindowVisible = false;
+    m_overlay->set_stay_on_top(true);
+}
+
+void AppWindow::onSettingsFormChanged(const UiSettings& form) {
+    Settings edited = formToSettings(form, m_settings);
+    if (edited != m_settings && m_settingsEditedHandler) {
+        m_settingsEditedHandler(edited); // App applies them, which calls applySettings()
+    }
+}
+
+} // namespace ui

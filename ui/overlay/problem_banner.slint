@@ -1,0 +1,46 @@
+import { Icons } from "../icons/icons.slint";
+
+// A warning or error shown above the captions: a short message for the user (the details are in
+// the log file). Clicking it dismisses it.
+export component ProblemBanner inherits Rectangle {
+    in property <string> text;
+    // Errors are red, warnings amber.
+    in property <bool> is-error;
+    callback dismissed();
+
+    background: root.is-error ? #b3261e : #8a5a00;
+    border-radius: 8px;
+    height: problem-row.preferred-height;
+
+    problem-row := HorizontalLayout {
+        padding: 8px;
+        padding-right: 10px;
+        spacing: 8px;
+        Image {
+            source: Icons.warning;
+            width: 18px;
+            height: 18px;
+            colorize: white;
+        }
+        Text {
+            text: root.text;
+            color: white;
+            font-size: 14px;
+            wrap: word-wrap;
+            vertical-alignment: center;
+        }
+        // Dismiss
+        Image {
+            source: Icons.close;
+            width: 12px;
+            height: 12px;
+            colorize: white;
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.dismissed();
+        }
+    }
+}

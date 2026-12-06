@@ -1,0 +1,12 @@
+// Entry point of the UI. CMake (`slint_target_sources`) compiles this file, and everything it
+// imports, into a C++ header (listen_translate_ui.h). Only what is exported here is visible to
+// C++: the two windows (as classes `ui::Overlay` and `ui::SettingsWindow`) and the structs they
+// exchange with C++.
+//
+//   overlay/    the always-on-top caption window and its parts
+//   settings/   the settings window and its parts
+
+export { Overlay } from "overlay/overlay.slint";
+export { CaptionLine } from "overlay/caption_line.slint";
+export { SettingsWindow } from "settings/settings_window.slint";
+export { UiSettings } from "settings/ui_settings.slint";

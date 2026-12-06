@@ -1,0 +1,14 @@
+// The app's icons, loaded from the SVG files in this folder. Components use them by name
+// (`Icons.settings`), so no file names or path data appear anywhere else.
+//
+// The SVGs are drawn in black; components recolor them with `colorize`. The build embeds the
+// files into the executable (SLINT_EMBED_RESOURCES in CMakeLists.txt), so nothing has to be
+// shipped next to it.
+
+export global Icons {
+    out property <image> settings: @image-url("settings.svg");
+    out property <image> pause: @image-url("pause.svg");
+    out property <image> resume: @image-url("resume.svg");
+    out property <image> close: @image-url("close.svg");
+    out property <image> warning: @image-url("warning.svg");
+}

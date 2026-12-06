@@ -1,0 +1,32 @@
+// A round button showing an icon, for the caption window. Icons come from ../icons (rather
+// than font characters like ⚙ or ❚❚, which are missing from many fonts).
+
+export component IconButton inherits Rectangle {
+    in property <image> icon;
+    in property <length> icon-size: 16px;
+    // Shown next to the buttons while this one is hovered.
+    in property <string> label;
+    // Highlights the button in red on hover, for actions like quitting.
+    in property <bool> destructive;
+    out property <bool> hovered: touch.has-hover;
+    callback clicked();
+
+    width: 28px;
+    height: 28px;
+    border-radius: 14px;
+    background: !touch.has-hover ? transparent : (root.destructive ? #d9363e : #ffffff38);
+
+    Image {
+        source: root.icon;
+        width: root.icon-size;
+        height: root.icon-size;
+        colorize: white;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}

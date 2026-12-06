@@ -1,0 +1,7 @@
+// One line of the caption window, as C++ fills it in (see CaptionBoard).
+export struct CaptionLine {
+    stable: string,      // locked words (won't change)
+    tentative: string,   // tail that may still be corrected
+    translation: string,
+    is-final: bool,      // the engine finished this sentence
+}

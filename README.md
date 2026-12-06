@@ -1,0 +1,206 @@
+# listen-translate
+
+Live captions and translation for whatever your computer is playing, shown in an always-on-top,
+semi-transparent "lyrics" window. C++20, with a Slint UI and on-device speech recognition
+(Moonshine).
+
+Platforms: macOS 14.2+ (tested), Windows and Linux (code written, not yet built or tested).
+
+## Build & run
+
+You need CMake (3.24+), Ninja and a C++20 compiler. On macOS: `brew install cmake ninja`.
+
+```sh
+# 1. Configure: read CMakeLists.txt, download dependencies, generate the build files.
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+# 2. Build: compile and link (only what changed since last time).
+cmake --build build
+
+# 3. Run.
+./build/listen-translate
+```
+
+What the configure arguments mean (CMake has no long names for these four options):
+
+| Argument | Stands for | Meaning |
+|---|---|---|
+| `-S .` | **S**ource directory | Where `CMakeLists.txt` is: `.` is the project root. |
+| `-B build` | **B**uild directory | Where generated files, compiled code and the executable go. Ignored by git. |
+| `-G Ninja` | **G**enerator | Which build tool CMake writes instructions for. Ninja is fast and works the same on every OS. Leave it out to use `make` instead. |
+| `-DCMAKE_BUILD_TYPE=Release` | **D**efine a variable (like Java's `-Dkey=value`) | `Release` = optimized. Use `Debug` to step through code in a debugger. |
+
+Note: `--build` in step 2 is a separate command ("run the build"), not a long form of `-B`.
+
+You only need step 1 once: the settings are saved in `build/`, and later builds re-run the
+configure step automatically when `CMakeLists.txt` changes. Repeat it after deleting `build/` or
+to change a setting (e.g. switch to `Debug`).
+
+The first launch downloads the speech model (~30 MB for Tiny). On macOS, the system asks for
+permission to record system audio.
+
+### Where files are kept
+
+The app is portable: everything it writes goes into a `data` folder next to the executable
+(`build/data/` when run from the build folder), never into your user profile:
+
+| Path | Contents |
+|---|---|
+| `data/settings.json` | Settings |
+| `data/models/<language>-<model>/` | Downloaded speech models |
+| `data/logs/listen-translate.log` | Log of the current run (started fresh on every launch); look here for the details behind an on-screen error |
+
+Move or copy the executable's folder and the settings and models come along. The folder must be
+writable.
+
+### Cleaning
+
+| Command | Removes |
+|---|---|
+| `rm -rf build` | Everything in the build folder, including `build/data` (settings, downloaded models); run step 1 again afterwards. |
+| `rm -rf cmake-cache` | The downloaded-dependency cache (like `~/.m2`), including CPM itself; the next configure downloads everything again. |
+
+Hover over the caption window to show its buttons in the top-right corner: settings (gear),
+pause/resume, and quit (turns red). Hovering a button shows its name. Drag anywhere to move the
+window. While the settings window is open, the caption window stops floating above other windows
+so it doesn't cover the settings.
+
+Settings take effect immediately; there is no Save button. Sliders apply when you let go (or
+type a number and press Enter), text boxes when you press Enter or click elsewhere, and
+checkboxes and dropdowns right away. Tuning knobs for the speech recognizer and stabilizer
+(update interval, stability passes, held-back words, ...) are on the **Expert** tab; the defaults
+aim for captions within about 200 ms with moderate flicker.
+
+For translation, **OpenAI Compatible** streams captions through the OpenAI Responses API
+(`POST <base URL>/responses`). Translated text appears as it arrives. Each request includes the
+translation already on screen and asks the model to keep its wording, so a line grows instead of
+being rephrased on every update; with `SPDLOG_LEVEL=debug` the log reports how much shown
+translation text was still replaced ("Translation flicker"). It works with OpenAI and
+any provider offering the Responses API. Enter the provider's API base URL in **Base URL**, for
+example `https://api.openai.com/v1` for OpenAI, and leave **API key** empty for a server that
+needs none.
+
+**Request fields (JSON)** are added to every request, as the provider documents them, for
+example `{"temperature": 0.2}`. They can't replace `model`, `instructions`, `input` or `stream`.
+The default, `{"reasoning": {"effort": "none"}, "store": false}`, turns off the model's
+thinking, which would delay captions; remove `reasoning` for a model that doesn't accept it.
+
+Problems (a missing audio device, a failed translation, an unreadable settings file, ...) appear
+as a short message at the top of the caption window for 5 seconds: errors in red, warnings in
+amber; click to dismiss early. The technical details are in the log file (see below).
+
+## Tests
+
+```sh
+ctest --test-dir build --output-on-failure        # unit tests
+RUN_MODEL_TESTS=1 ./build/listen_translate_tests --gtest_filter='MoonshineEndToEnd*'
+                                                  # end-to-end with the real model
+```
+
+The end-to-end test prints poll latency and two caption-quality numbers:
+
+- **erasure**: words shown and then erased, per word of final text (lower = less flicker;
+  Google aims for under 0.2);
+- **average lead**: how long before a line finished its words had settled (higher = words
+  appear earlier).
+
+To tune the stabilizer on your own audio, point it at any WAV file: `TEST_WAV=talk.wav
+TEST_SECONDS=180 QUIET=1` (`QUIET` hides the caption-by-caption output).
+
+## Code map
+
+| File | What it does |
+|---|---|
+| `src/main.cpp` | Entry point |
+| `src/App.*` | Owns the settings, the pipeline and the windows, and connects them |
+| `src/Pipeline.*` | Background thread: audio → recognizer → stabilizer → translator |
+| `src/PipelineListener.h` | Interface the pipeline reports results through |
+| `src/BlockingQueue.h` | Thread-safe queue used to pass translation requests between threads |
+| `src/Stabilizer.*` | Decides which words are locked, tentative or held back (limits flicker); also measures erasure |
+| `src/Settings.*` | Settings with defaults, saved as JSON |
+| `src/DataFolder.*` | Finds the `data` folder next to the executable |
+| `src/Problems.*` | Reports problems: a short summary on screen, details in the log |
+| `src/audio/SystemAudioCapture.*` | System-audio capture with miniaudio, delivered as 16 kHz mono |
+| `src/audio/MacSystemAudioTap.*` | macOS only: exposes system audio as an input device miniaudio can record |
+| `src/asr/` | Speech recognition interface, Moonshine implementation, model download |
+| `src/ui/` | C++ side of the UI, namespace `ui` (like the classes generated from the `.slint` files): `AppWindow` (drives both windows; tells `App` about user actions through handlers it registers), `CaptionBoard` (the caption lines on screen), `SettingsForm` (settings ↔ settings window) |
+| `src/translate/` | Translation interface, Google and OpenAI Compatible (Responses API, through liboai) backends, worker thread |
+| `ui/listen_translate_ui.slint` | UI entry point: re-exports the windows and structs C++ uses; compiled (with everything it imports) to `listen_translate_ui.h` at build time |
+| `ui/overlay/` | Caption window (`overlay.slint`) and its parts: icon buttons, problem banner, caption line struct |
+| `ui/settings/` | Settings window (`settings_window.slint`), its row components and the settings struct |
+| `ui/icons/` | SVG icons, loaded by name through the `Icons` global (`icons.slint`) and built into the executable |
+| `tests/` | GoogleTest unit tests and the end-to-end model test |
+| `CMakeLists.txt` | Build settings, dependency versions, and the app targets |
+| `cmake/CPM.cmake` | Downloads CPM (the package manager) and sets the `cmake-cache/` download folder |
+| `cmake/Dependencies.cmake` | The small libraries: json, magic_enum, spdlog, cpr, utfcpp, miniaudio |
+| `cmake/Slint.cmake` | Slint UI toolkit: prebuilt download, or an installed Slint where there is none |
+| `cmake/Moonshine.cmake` | Downloads the prebuilt Moonshine library for the current platform |
+| `cmake/Tests.cmake` | GoogleTest and the test executable |
+
+### Threads
+
+Each thread owns its own objects and they only talk through buffers and queues, so there are
+no shared objects to lock:
+
+- **UI thread** (`App`, `ui::AppWindow`): windows, settings, caption board.
+- **Audio thread** (owned by miniaudio): writes captured audio into a lock-free ring buffer
+  (miniaudio's `ma_pcm_rb`): no locks, no memory allocation.
+- **Pipeline thread** (`Pipeline`): every 100 ms takes the new audio from the ring buffer, gives
+  it to the recognizer and reports captions.
+- **Translation threads** (`TranslationWorker`): do the HTTP calls, up to 3 at once so new text never waits for an older request. With `SPDLOG_LEVEL=debug`, the log shows how long each translation took and how much of that was the model.
+
+Results reach the UI through `PipelineListener`; `App` hands them to the UI thread with
+`ui::runOnUiThread` and passes them on to `ui::AppWindow`.
+
+### Audio
+
+miniaudio records system audio and converts it to 16 kHz mono float, the speech model's native
+format, so no other part of the app deals with sample rates or channels:
+
+- **Windows:** miniaudio's loopback mode on the output device.
+- **Linux:** the PulseAudio/PipeWire "Monitor of ..." input device.
+- **macOS:** miniaudio can't capture system audio itself, so `MacSystemAudioTap` creates a
+  Core Audio process tap wrapped in a private virtual input device, which miniaudio records like
+  a microphone. macOS asks for "System Audio Recording" permission the first time.
+
+### Adding a speech or translation engine
+
+Implement `SpeechRecognizer` (or `Translator`) in a new class, then add a `case` to
+`createSpeechRecognizer()` (or `createTranslator()`) and a value to the engine enum in
+`Settings.h`.
+
+## Conventions
+
+- Classes `PascalCase`, functions and variables `camelCase`.
+- Private member variables `m_name`, static variables `s_name`.
+- Lambdas capture with `[&]`. A lambda that runs later (e.g. passed to `ui::runOnUiThread`)
+  copies the local values it uses, `[&, value]`, since the locals are gone by the time it runs.
+- Formatting is enforced by `.clang-format` (format-on-save in VS Code/CLion, or
+  `clang-format -i src/**/*.cpp src/**/*.h tests/*.cpp`): one argument per line when a call
+  doesn't fit, no one-line functions or `if`s, braces always.
+
+## Dependencies
+
+All fetched automatically by CMake (versions at the top of `CMakeLists.txt`, download logic in `cmake/`):
+
+| Library | Used for |
+|---|---|
+| Slint 1.19 | UI (prebuilt on macOS arm64 / Linux; Windows: install Slint first) |
+| Moonshine 0.1.6 | On-device streaming speech recognition |
+| miniaudio | Audio capture, conversion to 16 kHz mono, ring buffer; WAV reading in tests |
+| cpr (libcurl) | HTTP for Google Translate and model downloads |
+| liboai (maintained fork) | OpenAI Responses API: sends the request JSON as is and parses the stream |
+| nlohmann/json | JSON settings and HTTP bodies |
+| magic_enum | Enum ↔ string |
+| spdlog | Logging (`SPDLOG_LEVEL=debug ./build/listen-translate` for more detail) |
+| utfcpp | Splitting UTF-8 text into characters |
+| GoogleTest | Tests |
+
+## Shipping
+
+The `build/` folder contains everything needed next to the executable (the `data` folder is
+created on first run; leave it out to ship without settings or models):
+
+- **macOS:** `listen-translate` + `libslint_cpp.dylib`
+- **Windows:** `listen-translate.exe` + `slint_cpp.dll` + `onnxruntime.dll`
+- **Linux:** `listen-translate` + `libslint_cpp.so` + `libmoonshine.so` + `libonnxruntime.so.1`

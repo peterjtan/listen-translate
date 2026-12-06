@@ -1,0 +1,104 @@
+// Building blocks for the rows of the settings window.
+
+import { LineEdit, Slider } from "std-widgets.slint";
+
+export component Row inherits HorizontalLayout {
+    in property <string> label;
+    spacing: 8px;
+    Text {
+        text: root.label;
+        width: 190px;
+        vertical-alignment: center;
+    }
+    @children
+}
+
+// A slider with a number box next to it; both edit `value`. `display-scale` converts between
+// `value` and the number shown (100 shows 0.55 as 55, for percentages).
+export component SliderSetting inherits Row {
+    in-out property <float> value;
+    in property <float> minimum;
+    in property <float> maximum;
+    in property <float> display-scale: 1;
+    in property <string> unit;
+    // The user finished changing the value.
+    callback committed();
+
+    function show-value() {
+        number.text = round(root.value * root.display-scale);
+    }
+    function commit-typed-number() {
+        if (number.text.is-float()) {
+            root.value = max(root.minimum, min(root.maximum, number.text.to-float() / root.display-scale));
+            root.committed();
+        }
+        root.show-value(); // also undoes invalid input
+    }
+
+    Slider {
+        minimum: root.minimum;
+        maximum: root.maximum;
+        value <=> root.value;
+        released => {
+            root.committed();
+        }
+    }
+    number := LineEdit {
+        width: 64px;
+        horizontal-alignment: right;
+        init => {
+            root.show-value();
+        }
+        accepted => {
+            root.commit-typed-number();
+        }
+        changed has-focus => {
+            if (!self.has-focus) {
+                root.commit-typed-number();
+            }
+        }
+    }
+    Text {
+        text: root.unit;
+        width: 20px;
+        vertical-alignment: center;
+    }
+    // Keeps the number box in step while the slider is dragged.
+    changed value => {
+        root.show-value();
+    }
+}
+
+// A text box that reports its text when Enter is pressed or it loses focus.
+export component TextSetting inherits Row {
+    in property <string> value;
+    in property <string> placeholder;
+    in property <InputType> input-type: text;
+    callback committed(string);
+
+    function commit() {
+        if (edit.text != root.value) {
+            root.committed(edit.text);
+        }
+    }
+
+    edit := LineEdit {
+        placeholder-text: root.placeholder;
+        input-type: root.input-type;
+        init => {
+            self.text = root.value;
+        }
+        accepted => {
+            root.commit();
+        }
+        changed has-focus => {
+            if (!self.has-focus) {
+                root.commit();
+            }
+        }
+    }
+    // The settings are filled in after the window is created.
+    changed value => {
+        edit.text = root.value;
+    }
+}

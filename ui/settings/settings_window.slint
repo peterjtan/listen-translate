@@ -1,0 +1,305 @@
+// ----- Settings window -----
+//
+// Every change takes effect right away; there is no Save button. Sliders apply when the mouse
+// button is released, text boxes when Enter is pressed or they lose focus, and everything else
+// (checkboxes, dropdowns, number boxes) immediately.
+
+import { Button, CheckBox, ComboBox, SpinBox, TabWidget, VerticalBox } from "std-widgets.slint";
+import { UiSettings } from "ui_settings.slint";
+import { Row, SliderSetting, TextSetting } from "setting_rows.slint";
+
+export component SettingsWindow inherits Window {
+    // The settings being edited. Changes are reported through `apply`.
+    in-out property <UiSettings> s;
+    in property <[string]> devices;
+    in property <[string]> models;
+    in property <[string]> translators;
+    // Shows the OpenAI-compatible fields when this provider is selected.
+    in property <string> openai-compatible-translator;
+    // Called with the full settings after every change.
+    callback apply(UiSettings);
+    callback close-clicked();
+
+    function apply-now() {
+        root.apply(root.s);
+    }
+
+    title: "listen-translate · Settings";
+    preferred-width: 600px;
+    preferred-height: 560px;
+
+    VerticalBox {
+        TabWidget {
+            Tab {
+                title: "Appearance";
+                VerticalBox {
+                    alignment: start;
+                    SliderSetting {
+                        label: "Background opacity";
+                        minimum: 0;
+                        maximum: 1;
+                        display-scale: 100;
+                        unit: "%";
+                        value <=> root.s.opacity;
+                        committed => { root.apply-now(); }
+                    }
+                    SliderSetting {
+                        label: "Caption font size";
+                        minimum: 12;
+                        maximum: 64;
+                        unit: "px";
+                        value <=> root.s.font-size;
+                        committed => { root.apply-now(); }
+                    }
+                    SliderSetting {
+                        label: "Translation font size";
+                        minimum: 12;
+                        maximum: 64;
+                        unit: "px";
+                        value <=> root.s.translation-font-size;
+                        committed => { root.apply-now(); }
+                    }
+                    SliderSetting {
+                        label: "Window width";
+                        minimum: 300;
+                        maximum: 2000;
+                        unit: "px";
+                        value <=> root.s.width;
+                        committed => { root.apply-now(); }
+                    }
+                    Row {
+                        label: "Lines shown";
+                        SpinBox {
+                            minimum: 1;
+                            maximum: 6;
+                            value <=> root.s.max-lines;
+                            edited => { root.apply-now(); }
+                        }
+                    }
+                    Row {
+                        label: "Show";
+                        CheckBox {
+                            text: "Original";
+                            checked <=> root.s.show-original;
+                            toggled => { root.apply-now(); }
+                        }
+                        CheckBox {
+                            text: "Translation";
+                            checked <=> root.s.show-translation;
+                            toggled => { root.apply-now(); }
+                        }
+                    }
+                    TextSetting {
+                        label: "Text color (hex)";
+                        value: root.s.text-color;
+                        committed(text) => {
+                            root.s.text-color = text;
+                            root.apply-now();
+                        }
+                    }
+                    TextSetting {
+                        label: "Translation color (hex)";
+                        value: root.s.translation-color;
+                        committed(text) => {
+                            root.s.translation-color = text;
+                            root.apply-now();
+                        }
+                    }
+                }
+            }
+            Tab {
+                title: "Speech";
+                VerticalBox {
+                    alignment: start;
+                    Row {
+                        label: "Audio source";
+                        ComboBox {
+                            model: root.devices;
+                            current-value <=> root.s.device;
+                            selected => { root.apply-now(); }
+                        }
+                    }
+                    TextSetting {
+                        label: "Spoken language";
+                        placeholder: "en, zh, ja, es, de, ar, vi…";
+                        value: root.s.language;
+                        committed(text) => {
+                            root.s.language = text;
+                            root.apply-now();
+                        }
+                    }
+                    Row {
+                        label: "Speech model";
+                        ComboBox {
+                            model: root.models;
+                            current-value <=> root.s.moonshine-model;
+                            selected => { root.apply-now(); }
+                        }
+                    }
+                    Text {
+                        text: "Bigger models are more accurate but use more CPU.";
+                        wrap: word-wrap;
+                        opacity: 0.7;
+                    }
+                }
+            }
+            Tab {
+                title: "Translation";
+                VerticalBox {
+                    alignment: start;
+                    Row {
+                        label: "Provider";
+                        ComboBox {
+                            model: root.translators;
+                            current-value <=> root.s.translator;
+                            selected => { root.apply-now(); }
+                        }
+                    }
+                    TextSetting {
+                        label: "Target language";
+                        placeholder: "zh-CN, en, ja, es…";
+                        value: root.s.target-language;
+                        committed(text) => {
+                            root.s.target-language = text;
+                            root.apply-now();
+                        }
+                    }
+                    Row {
+                        label: "Translate unfinished lines";
+                        CheckBox {
+                            checked <=> root.s.translate-partials;
+                            toggled => { root.apply-now(); }
+                        }
+                    }
+                    if root.s.translator == "Google": TextSetting {
+                        label: "Google API key";
+                        input-type: password;
+                        value: root.s.google-api-key;
+                        committed(text) => {
+                            root.s.google-api-key = text;
+                            root.apply-now();
+                        }
+                    }
+                    if root.s.translator == root.openai-compatible-translator: VerticalLayout {
+                        spacing: 8px;
+                        TextSetting {
+                            label: "Base URL";
+                            value: root.s.openai-base-url;
+                            committed(text) => {
+                                root.s.openai-base-url = text;
+                                root.apply-now();
+                            }
+                        }
+                        TextSetting {
+                            label: "API key";
+                            input-type: password;
+                            value: root.s.openai-api-key;
+                            committed(text) => {
+                                root.s.openai-api-key = text;
+                                root.apply-now();
+                            }
+                        }
+                        TextSetting {
+                            label: "Model";
+                            value: root.s.openai-model;
+                            committed(text) => {
+                                root.s.openai-model = text;
+                                root.apply-now();
+                            }
+                        }
+                        TextSetting {
+                            label: "Request fields (JSON)";
+                            placeholder: "{\"temperature\": 0.2}";
+                            value: root.s.openai-request-fields;
+                            committed(text) => {
+                                root.s.openai-request-fields = text;
+                                root.apply-now();
+                            }
+                        }
+                        Text {
+                            text: "Added to every request, e.g. to turn off a model's thinking.";
+                            wrap: word-wrap;
+                            opacity: 0.7;
+                        }
+                    }
+                }
+            }
+            Tab {
+                title: "Expert";
+                VerticalBox {
+                    alignment: start;
+                    Text {
+                        text: "Fine-tuning for power users. The defaults suit most people.";
+                        wrap: word-wrap;
+                        opacity: 0.7;
+                    }
+                    Row {
+                        label: "Update interval (ms)";
+                        SpinBox {
+                            minimum: 50;
+                            maximum: 1000;
+                            step-size: 10;
+                            value <=> root.s.update-interval-ms;
+                            edited => { root.apply-now(); }
+                        }
+                    }
+                    Row {
+                        label: "Stability passes";
+                        SpinBox {
+                            minimum: 1;
+                            maximum: 6;
+                            value <=> root.s.stability-passes;
+                            edited => { root.apply-now(); }
+                        }
+                    }
+                    Row {
+                        label: "Held-back words";
+                        SpinBox {
+                            minimum: 0;
+                            maximum: 5;
+                            value <=> root.s.held-back-words;
+                            edited => { root.apply-now(); }
+                        }
+                    }
+                    Row {
+                        label: "Translation interval (ms)";
+                        SpinBox {
+                            minimum: 0;
+                            maximum: 3000;
+                            step-size: 50;
+                            value <=> root.s.partial-debounce-ms;
+                            edited => { root.apply-now(); }
+                        }
+                    }
+                    TextSetting {
+                        label: "Model folder";
+                        placeholder: "download automatically";
+                        value: root.s.model-dir;
+                        committed(text) => {
+                            root.s.model-dir = text;
+                            root.apply-now();
+                        }
+                    }
+                    Text {
+                        text: "Update interval: how often to check for newly recognized words.\nStability passes: how many guesses in a row must agree before words lock in.\nHeld-back words: how many of the newest, least certain words of a caption wait before appearing.\nTranslation interval: the minimum time between translations of an unfinished line. 0 translates every change (at most 3 requests at once); higher values cost less.\nHigher stability values mean less flicker, but text appears later.";
+                        wrap: word-wrap;
+                        opacity: 0.7;
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: "Changes apply right away.";
+                vertical-alignment: center;
+                opacity: 0.7;
+            }
+            Rectangle {} // pushes the button to the right
+            Button {
+                text: "Close";
+                clicked => { root.close-clicked(); }
+            }
+        }
+    }
+}

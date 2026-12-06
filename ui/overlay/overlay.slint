@@ -1,0 +1,157 @@
+import { CaptionLine } from "caption_line.slint";
+import { Icons } from "../icons/icons.slint";
+import { IconButton } from "icon_button.slint";
+import { ProblemBanner } from "problem_banner.slint";
+
+// The always-on-top "lyrics" window.
+export component Overlay inherits Window {
+    in property <[CaptionLine]> lines;
+    in property <string> status;
+    in property <bool> paused;
+    in property <float> bg-opacity: 0.55;
+    in property <length> font-size: 26px;
+    in property <length> translation-font-size: 22px;
+    in property <length> caption-width: 900px;
+    in property <color> text-color: white;
+    in property <color> translation-color: #ffd966;
+    in property <bool> show-original: true;
+    in property <bool> show-translation: true;
+    // Turned off while the settings window is open, so the captions don't cover it.
+    in property <bool> stay-on-top: true;
+    // A warning or error to show above the captions ("" = none). Clicking it dismisses it.
+    in property <string> problem;
+    in property <bool> problem-is-error;
+
+    // Mouse moved while the button is held; the C++ side moves the window by this amount.
+    callback drag-moved(length, length);
+    callback open-settings();
+    callback toggle-pause();
+    callback quit();
+    callback dismiss-problem();
+
+    title: "listen-translate";
+    no-frame: true;
+    always-on-top: root.stay-on-top;
+    background: transparent;
+    width: root.caption-width;
+    height: max(content.preferred-height, 64px);
+
+    Rectangle {
+        background: #000000.with-alpha(root.bg-opacity);
+        border-radius: 14px;
+    }
+
+    // Whole window is a drag handle.
+    drag := TouchArea {
+        mouse-cursor: move;
+        moved => {
+            if (self.pressed) {
+                root.drag-moved(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y);
+            }
+        }
+    }
+
+    content := VerticalLayout {
+        padding: 14px;
+        spacing: 6px;
+        alignment: center;
+
+        if root.problem != "": ProblemBanner {
+            text: root.problem;
+            is-error: root.problem-is-error;
+            dismissed => {
+                root.dismiss-problem();
+            }
+        }
+
+        if root.status != "" || root.lines.length == 0: Text {
+            text: root.status != "" ? root.status : (root.paused ? "Paused" : "Listening…");
+            color: root.text-color.with-alpha(0.6);
+            font-size: 16px;
+            wrap: word-wrap;
+        }
+
+        for line in root.lines: VerticalLayout {
+            spacing: 2px;
+            // Two stacked Texts: full text in a dim color, locked prefix painted on top in full
+            // color. With left alignment + greedy word-wrap the prefix glyphs line up exactly.
+            if root.show-original: Rectangle {
+                height: full.preferred-height;
+                full := Text {
+                    width: parent.width;
+                    text: line.stable + line.tentative;
+                    color: line.is-final ? root.text-color : root.text-color.with-alpha(0.65);
+                    font-size: root.font-size;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                }
+                Text {
+                    width: parent.width;
+                    text: line.stable;
+                    color: root.text-color;
+                    font-size: root.font-size;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                }
+            }
+            if root.show-translation && line.translation != "": Text {
+                text: line.translation;
+                color: root.translation-color;
+                font-size: root.translation-font-size;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    // Controls: a row in the top-right corner, shown while the mouse is over the window. It
+    // sits on its own dark background so it stays readable over the captions.
+    property <bool> show-controls: drag.has-hover || settings-button.hovered || pause-button.hovered || quit-button.hovered;
+    property <string> hovered-label: settings-button.hovered ? settings-button.label : pause-button.hovered ? pause-button.label : quit-button.hovered ? quit-button.label : "";
+
+    controls := Rectangle {
+        visible: root.show-controls;
+        x: parent.width - self.width - 8px;
+        y: 8px;
+        width: control-row.preferred-width;
+        height: control-row.preferred-height;
+        background: #000000c0;
+        border-radius: self.height / 2;
+
+        control-row := HorizontalLayout {
+            padding: 3px;
+            padding-left: root.hovered-label != "" ? 12px : 3px;
+            spacing: 4px;
+
+            if root.hovered-label != "": Text {
+                text: root.hovered-label;
+                color: white;
+                font-size: 13px;
+                vertical-alignment: center;
+            }
+            settings-button := IconButton {
+                icon: Icons.settings;
+                icon-size: 18px;
+                label: "Settings";
+                clicked => {
+                    root.open-settings();
+                }
+            }
+            pause-button := IconButton {
+                icon: root.paused ? Icons.resume : Icons.pause;
+                label: root.paused ? "Resume" : "Pause";
+                clicked => {
+                    root.toggle-pause();
+                }
+            }
+            quit-button := IconButton {
+                icon: Icons.close;
+                icon-size: 14px;
+                label: "Quit";
+                destructive: true;
+                clicked => {
+                    root.quit();
+                }
+            }
+        }
+    }
+}

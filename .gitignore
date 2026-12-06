@@ -1,0 +1,13 @@
+# Build output
+/build/
+
+# Editor files
+.vscode/
+.idea/
+.DS_Store
+
+# clangd index (created by editors)
+.cache/
+
+# Downloaded dependencies (CPM source cache)
+/cmake-cache/

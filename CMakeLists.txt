@@ -1,0 +1,133 @@
+cmake_minimum_required(VERSION 3.24)
+
+project(listen-translate VERSION 0.1.0 LANGUAGES C CXX)
+
+# ---------------------------------------------------------------------------------------------
+# Dependency versions. Change a version here; the next configure downloads it.
+# ---------------------------------------------------------------------------------------------
+
+set(CPM_DOWNLOAD_VERSION 0.43.2)
+# SHA-256 of that CPM.cmake release; update it with the version (shasum -a 256 CPM.cmake).
+set(CPM_DOWNLOAD_SHA256 49a3bef91ceb65bb66d57255e12d1ffd22abc2f6408fa9fe4534c544a2f232aa)
+
+set(NLOHMANN_JSON_VERSION 3.12.0)
+set(MAGIC_ENUM_VERSION 0.9.7)
+set(SPDLOG_VERSION 1.15.3)
+set(CPR_VERSION 1.12.0)
+set(LIBOAI_VERSION 4.1.0)
+set(UTFCPP_VERSION 4.0.6)
+set(MINIAUDIO_VERSION 0.11.26)
+set(SLINT_VERSION 1.19.1)
+set(MOONSHINE_VERSION 0.1.6)
+set(GOOGLETEST_VERSION 1.17.0)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON) # lets editors (clangd, VS Code) understand the code
+
+# Executables look for shared libraries (Slint, ONNX Runtime) in their own folder, so the folder
+# can be copied anywhere and still run.
+if(APPLE)
+    set(CMAKE_BUILD_RPATH "@executable_path")
+elseif(UNIX)
+    set(CMAKE_BUILD_RPATH "$ORIGIN")
+endif()
+
+if(APPLE)
+    enable_language(OBJCXX) # the macOS system-audio tap is written in Objective-C++
+    # System-audio capture (Core Audio process taps) needs macOS 14.2+.
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "14.2" CACHE STRING "Minimum macOS version")
+endif()
+
+# ---------------------------------------------------------------------------------------------
+# Dependencies (see the files in cmake/).
+# ---------------------------------------------------------------------------------------------
+
+include(cmake/CPM.cmake)          # package manager + cmake-cache/ download folder
+include(cmake/Dependencies.cmake) # json, magic_enum, spdlog, cpr, liboai, utfcpp, miniaudio
+include(cmake/Slint.cmake)        # UI toolkit
+include(cmake/Moonshine.cmake)    # on-device speech recognition
+
+# ---------------------------------------------------------------------------------------------
+# The application. Everything except main.cpp goes into a library so the tests can use it.
+# ---------------------------------------------------------------------------------------------
+
+add_library(listen_translate_core STATIC
+    src/App.cpp
+    src/DataFolder.cpp
+    src/Pipeline.cpp
+    src/Settings.cpp
+    src/Stabilizer.cpp
+    src/Problems.cpp
+    src/audio/MiniaudioImplementation.cpp
+    src/audio/SystemAudioCapture.cpp
+    src/asr/ModelDownloader.cpp
+    src/asr/MoonshineRecognizer.cpp
+    src/asr/SpeechRecognizer.cpp
+    src/translate/GoogleTranslator.cpp
+    src/translate/OpenAiCompatibleTranslator.cpp
+    src/translate/TranslationWorker.cpp
+    src/translate/Translator.cpp
+    src/ui/AppWindow.cpp
+    src/ui/CaptionBoard.cpp
+    src/ui/SettingsForm.cpp
+)
+
+if(APPLE)
+    # macOS needs a Core Audio "tap" to expose system audio as an input device for miniaudio.
+    target_sources(listen_translate_core PRIVATE src/audio/MacSystemAudioTap.mm)
+    set_source_files_properties(src/audio/MacSystemAudioTap.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_link_libraries(listen_translate_core PUBLIC
+        "-framework CoreAudio"
+        "-framework AudioToolbox"
+        "-framework Foundation"
+    )
+endif()
+
+# Compiles ui/listen_translate_ui.slint into a C++ header (listen_translate_ui.h) with typed window classes, in namespace `ui`.
+slint_target_sources(listen_translate_core ui/listen_translate_ui.slint NAMESPACE ui)
+# Build images (ui/icons/*.svg) into the executable. Slint's desktop default refers to them by
+# their absolute path on the build machine, which breaks as soon as the app is moved.
+set_property(TARGET listen_translate_core PROPERTY SLINT_EMBED_RESOURCES embed-files)
+
+target_include_directories(listen_translate_core PUBLIC src ${miniaudio_SOURCE_DIR})
+target_link_libraries(listen_translate_core PUBLIC
+    Slint::Slint
+    moonshine
+    nlohmann_json::nlohmann_json
+    magic_enum::magic_enum
+    spdlog::spdlog
+    cpr::cpr
+    oai
+    utf8cpp
+)
+
+add_executable(listen-translate src/main.cpp)
+target_link_libraries(listen-translate PRIVATE listen_translate_core)
+
+if(WIN32)
+    # Release builds are GUI apps without a console window.
+    set_target_properties(listen-translate PROPERTIES WIN32_EXECUTABLE $<CONFIG:Release>)
+endif()
+
+# Copies the shared libraries an executable needs (Slint, and ONNX Runtime on Windows/Linux)
+# next to it after each build.
+
+function(copy_runtime_libraries target)
+    add_custom_command(TARGET ${target} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_FILE:slint_cpp-shared> $<TARGET_FILE_DIR:${target}>
+    )
+    moonshine_copy_runtime_files(${target})
+endfunction()
+
+copy_runtime_libraries(listen-translate)
+
+# ---------------------------------------------------------------------------------------------
+# Tests (GoogleTest). Run with: ctest --test-dir build --output-on-failure
+# ---------------------------------------------------------------------------------------------
+
+option(LISTEN_TRANSLATE_BUILD_TESTS "Build the tests" ON)
+if(LISTEN_TRANSLATE_BUILD_TESTS)
+    include(cmake/Tests.cmake)
+endif()
