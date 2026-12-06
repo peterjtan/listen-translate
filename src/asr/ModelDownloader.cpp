@@ -4,6 +4,9 @@
 #include "Problems.h"
 
 #include <cpr/cpr.h>
+#ifdef ERROR
+#undef ERROR // Windows macro (from wingdi.h, through cpr) that breaks an enum in moonshine-cpp.h
+#endif
 #include <filesystem>
 #include <fstream>
 #include <magic_enum/magic_enum.hpp>

@@ -18,7 +18,9 @@
 #include <string>
 #include <vector>
 
+#ifdef __APPLE__
 class MacSystemAudioTap;
+#endif
 
 class SystemAudioCapture {
   public:
@@ -57,6 +59,8 @@ class SystemAudioCapture {
     bool m_contextReady = false;
     bool m_deviceReady = false;
 
-    // macOS only: the virtual input device carrying system audio. Unused elsewhere.
+#ifdef __APPLE__
+    // The virtual input device carrying system audio.
     std::unique_ptr<MacSystemAudioTap> m_macTap;
+#endif
 };

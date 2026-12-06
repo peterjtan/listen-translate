@@ -51,7 +51,9 @@ jobs:
           ${{ runner.os == 'Windows' && '-DCMAKE_EXE_LINKER_FLAGS=/ENTRY:mainCRTStartup' || '' }}
 
       - name: Build
-        run: cmake --build build --parallel 3
+        # --parallel without a number lets ninja use every core on each runner.
+        # -k 0 makes ninja keep going after a failure, so one run reports every compile error.
+        run: cmake --build build --parallel -- -k 0
 
       - name: Test
         run: ctest --test-dir build --output-on-failure --no-tests=error

@@ -165,7 +165,9 @@ void SystemAudioCapture::release() {
         ma_context_uninit(&m_context);
         m_contextReady = false;
     }
+#ifdef __APPLE__
     m_macTap.reset();
+#endif
     if (m_ringBufferReady) {
         ma_pcm_rb_uninit(&m_ringBuffer);
         m_ringBufferReady = false;
