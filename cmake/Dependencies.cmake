@@ -16,17 +16,19 @@ CPMAddPackage(
 )
 
 # HTTP client for translation APIs and model downloads (wraps libcurl).
-# macOS and Linux ship libcurl; on Windows cpr builds it, using the OS TLS stack.
+# macOS and Linux ship libcurl; on Windows cpr builds it, using the OS TLS stack. That curl is
+# built without libpsl (cookie domain checks, unused here), which would otherwise need Python
+# and meson to build.
 if(WIN32)
-    set(USE_SYSTEM_CURL OFF)
+    set(CURL_OPTIONS "CPR_USE_SYSTEM_CURL OFF" "CPR_USE_SYSTEM_LIB_PSL ON" "CURL_USE_LIBPSL OFF")
 else()
-    set(USE_SYSTEM_CURL ON)
+    set(CURL_OPTIONS "CPR_USE_SYSTEM_CURL ON")
 endif()
 CPMAddPackage(
     NAME cpr
     GITHUB_REPOSITORY libcpr/cpr
     GIT_TAG ${CPR_VERSION}
-    OPTIONS "CPR_USE_SYSTEM_CURL ${USE_SYSTEM_CURL}" "BUILD_SHARED_LIBS OFF"
+    OPTIONS ${CURL_OPTIONS} "BUILD_SHARED_LIBS OFF"
 )
 
 # OpenAI-compatible Chat Completions client: sends our JSON request as is and parses the

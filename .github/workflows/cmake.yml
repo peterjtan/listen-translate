@@ -54,10 +54,7 @@ jobs:
         run: ./.github/scripts/setup-windows.ps1
 
       - name: Configure CMake
-        # The Windows Release app uses the GUI subsystem with main().
-        run: >
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          ${{ runner.os == 'Windows' && '-DCMAKE_EXE_LINKER_FLAGS=/ENTRY:mainCRTStartup' || '' }}
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 
       - name: Build
         # --parallel without a number lets ninja use every core on each runner.

@@ -5,7 +5,21 @@
 
 # MOONSHINE_VERSION is set at the top of CMakeLists.txt.
 
-if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64|ARM64")
+# The architecture we build for. With MSVC, CMAKE_SYSTEM_PROCESSOR is the host's, which differs
+# when cross-compiling; the compiler knows the target.
+if(MSVC)
+    set(TARGET_PROCESSOR "${CMAKE_CXX_COMPILER_ARCHITECTURE_ID}")
+else()
+    set(TARGET_PROCESSOR "${CMAKE_SYSTEM_PROCESSOR}")
+endif()
+
+if(TARGET_PROCESSOR MATCHES "arm64|aarch64|ARM64")
+    if(WIN32)
+        message(FATAL_ERROR
+            "Moonshine has no Windows ARM64 build. Build for x64 instead (it runs under "
+            "emulation): use the x64 compiler, e.g. a \"x64 Native Tools\" or "
+            "\"ARM64_x64 Cross Tools\" command prompt.")
+    endif()
     set(MOONSHINE_ARCH arm64)
 else()
     set(MOONSHINE_ARCH x86_64)

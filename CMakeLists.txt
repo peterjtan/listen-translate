@@ -25,6 +25,11 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON) # lets editors (clangd, VS Code) understand the code
 
+if(MSVC)
+    # Source files are UTF-8; std::format (spdlog) requires it with MSVC.
+    add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/utf-8>)
+endif()
+
 # Executables look for shared libraries (Slint, ONNX Runtime) in their own folder, so the folder
 # can be copied anywhere and still run.
 if(APPLE)
@@ -106,8 +111,9 @@ add_executable(listen-translate src/main.cpp)
 target_link_libraries(listen-translate PRIVATE listen_translate_core)
 
 if(WIN32)
-    # Release builds are GUI apps without a console window.
+    # Release builds are GUI apps without a console window, still starting at main().
     set_target_properties(listen-translate PROPERTIES WIN32_EXECUTABLE $<CONFIG:Release>)
+    target_link_options(listen-translate PRIVATE $<$<CONFIG:Release>:/ENTRY:mainCRTStartup>)
 endif()
 
 # Copies the shared libraries an executable needs (Slint, and ONNX Runtime on Windows/Linux)

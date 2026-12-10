@@ -6,12 +6,19 @@ Live captions and translation for whatever your computer is playing, shown in an
 semi-transparent "lyrics" window. C++20, with a Slint UI and on-device speech recognition
 (Moonshine).
 
-Platforms: macOS 14.2+ (tested). Windows and Linux build and pass the unit tests in CI, but the
-app itself hasn't been run on them yet.
+Platforms: macOS 14.2+ and Windows (x64; tested). Linux builds and passes the unit tests in CI,
+but the app itself hasn't been run there yet.
 
 ## Build & run
 
 You need CMake (3.24+), Ninja and a C++20 compiler. On macOS: `brew install cmake ninja`.
+
+On Windows: Visual Studio's "Desktop development with C++" includes CMake and Ninja; run the
+commands below from an "x64 Native Tools" prompt. Install Slint first with the
+`Slint-cpp-<version>-win64-MSVC-AMD64.exe` installer from
+[Slint's releases](https://github.com/slint-ui/slint/releases) (version in `CMakeLists.txt`),
+and add `-DCMAKE_PREFIX_PATH=<Slint folder>` to step 1. Build for x64: Moonshine has no
+Windows ARM64 build, and the x64 app runs on ARM64 Windows under emulation.
 
 ```sh
 # 1. Configure: read CMakeLists.txt, download dependencies, generate the build files.

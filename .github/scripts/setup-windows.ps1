@@ -1,12 +1,5 @@
 $ErrorActionPreference = 'Stop'
 
-# cpr uses Meson to build libpsl for its bundled libcurl.
-python -m pip install meson
-if ($LASTEXITCODE -ne 0)
-{
-    exit $LASTEXITCODE
-}
-
 $cmakeFile = Join-Path $PSScriptRoot '../../CMakeLists.txt'
 $versionMatch = Select-String -LiteralPath $cmakeFile -Pattern '^set\(SLINT_VERSION ([0-9.]+)\)$'
 if (-not $versionMatch)
@@ -28,4 +21,3 @@ if ($install.ExitCode -ne 0)
 }
 
 "CMAKE_PREFIX_PATH=$slintDir" >> $env:GITHUB_ENV
-'CXXFLAGS=/utf-8' >> $env:GITHUB_ENV
