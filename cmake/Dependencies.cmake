@@ -31,8 +31,8 @@ CPMAddPackage(
     OPTIONS ${CURL_OPTIONS} "BUILD_SHARED_LIBS OFF"
 )
 
-# OpenAI-compatible Chat Completions client: sends our JSON request as is and parses the
-# streamed answer. A maintained fork of liboai; uses the json and libcurl above.
+# OpenAI Responses API client: sends our JSON request as is and parses the streamed answer.
+# A maintained fork of liboai; uses the json and libcurl above.
 CPMAddPackage("gh:jasonduncan/liboai@${LIBOAI_VERSION}")
 
 # Iterating UTF-8 text by character (needed to split Chinese/Japanese into words).
