@@ -36,6 +36,11 @@ void Settings::save() const {
         std::ofstream file(path);
         nlohmann::json json = *this;
         file << json.dump(4);
+        file.close();
+        // File streams report failures through their state, not exceptions.
+        if (file.fail()) {
+            reportError("Couldn't save the settings.", path.string() + ": write failed");
+        }
     } catch (const std::exception& error) {
         reportError("Couldn't save the settings.", path.string() + ": " + error.what());
     }

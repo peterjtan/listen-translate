@@ -93,6 +93,12 @@ std::string ensureMoonshineModel(
         // leaves a broken file that looks complete.
         fs::path partialPath = folder / (file.name + ".part");
         std::ofstream output(partialPath, std::ios::binary);
+        if (!output) {
+            throw UserFacingError(
+                "Couldn't save the speech model. Make sure the app's folder can be written to.",
+                "Can't create " + partialPath.string()
+            );
+        }
 
         // Called by cpr while downloading. Returning false cancels the download.
         auto onProgress = [&](cpr::cpr_off_t /*downloadTotal*/,
@@ -111,6 +117,8 @@ std::string ensureMoonshineModel(
         cpr::Response response =
             cpr::Download(output, cpr::Url{file.url}, cpr::ProgressCallback{onProgress});
         output.close();
+        // A failed write (such as a full disk) must not leave a broken file that looks complete.
+        bool written = !output.fail();
 
         if (cancelRequested) {
             fs::remove(partialPath);
@@ -122,6 +130,13 @@ std::string ensureMoonshineModel(
                 "Couldn't download the speech model. Check your internet connection.",
                 "Downloading " + file.url + " failed: HTTP " +
                     std::to_string(response.status_code) + " " + response.error.message
+            );
+        }
+        if (!written) {
+            fs::remove(partialPath);
+            throw UserFacingError(
+                "Couldn't save the speech model. Check that there is enough free disk space.",
+                "Writing " + partialPath.string() + " failed"
             );
         }
 
