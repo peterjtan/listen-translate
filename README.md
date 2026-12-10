@@ -83,9 +83,10 @@ aim for captions within about 200 ms with moderate flicker.
 
 For translation, **OpenAI Compatible** streams captions through the OpenAI Responses API
 (`POST <base URL>/responses`). Translated text appears as it arrives. Each request includes the
-translation already on screen and asks the model to keep its wording, so a line grows instead of
-being rephrased on every update; with `SPDLOG_LEVEL=debug` the log reports how much shown
-translation text was still replaced ("Translation flicker"). It works with OpenAI and
+translation already on screen and asks the model to keep its wording, and the app keeps the start
+of a line as first shown, so a line grows instead of being rephrased on every update. With
+`SPDLOG_LEVEL=debug` the log reports how much shown translation text was still replaced
+("Translation flicker"). It works with OpenAI and
 any provider offering the Responses API. Enter the provider's API base URL in **Base URL**, for
 example `https://api.openai.com/v1` for OpenAI, and leave **API key** empty for a server that
 needs none.
@@ -111,11 +112,12 @@ The end-to-end test prints poll latency and two caption-quality numbers:
 
 - **erasure**: words shown and then erased, per word of final text (lower = less flicker;
   Google aims for under 0.2);
-- **average lead**: how long before a line finished its words had settled (higher = words
-  appear earlier).
+- **display delay**: how long a recognized word waited on average before it was shown (lower =
+  words appear earlier).
 
 To tune the stabilizer on your own audio, point it at any WAV file: `TEST_WAV=talk.wav
 TEST_SECONDS=180 QUIET=1` (`QUIET` hides the caption-by-caption output).
+[docs/stabilizer.md](docs/stabilizer.md) explains how it works, with diagrams and examples.
 
 ## Code map
 
@@ -126,7 +128,7 @@ TEST_SECONDS=180 QUIET=1` (`QUIET` hides the caption-by-caption output).
 | `src/Pipeline.*` | Background thread: audio → recognizer → stabilizer → translator |
 | `src/PipelineListener.h` | Interface the pipeline reports results through |
 | `src/BlockingQueue.h` | Thread-safe queue used to pass translation requests between threads |
-| `src/Stabilizer.*` | Decides which words are locked, tentative or held back (limits flicker); also measures erasure |
+| `src/Stabilizer.*` | Decides which words are locked, tentative or held back (limits flicker) and where caption lines end (one sentence per line); also measures erasure. Explained in [docs/stabilizer.md](docs/stabilizer.md) |
 | `src/Settings.*` | Settings with defaults, saved as JSON |
 | `src/DataFolder.*` | Finds the `data` folder next to the executable |
 | `src/Problems.*` | Reports problems: a short summary on screen, details in the log |

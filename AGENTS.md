@@ -5,6 +5,7 @@ Live captions with translation for any audio playing on the computer, in an alwa
 OpenAI-compatible API or Google.
 
 **Read `README.md` first.** It has the code map, threads, conventions, tests and dependencies.
+`docs/stabilizer.md` explains the caption stabilizer; keep it up to date when you change it.
 This file adds how to work here, and the decisions that are easy to undo by accident.
 
 ## Build and check
@@ -87,18 +88,23 @@ zh-CN, replaying 60 s of `tests/assets/two_cities.wav` in real time.
   the **translation currently shown**, with instructions to keep that wording where it still
   fits (without it every shown character was rewritten about twice per line), and to follow
   the caption when it **corrects words heard wrong** (without that, mistranslations of misheard
-  words stayed to the end of the line). Current numbers (several runs): median 430–452 ms from
-  caption change to translation on screen, erasure 1.0–1.7, 74 requests per minute.
+  words stayed to the end of the line). It also forbids ellipses: the model marked unfinished
+  captions with "……" and then kept it as part of the shown translation.
+- **The start of a translation is fixed** by `TranslationWorker`: the first wording shown wins,
+  and an answer that changes it is dropped (at most one in a row), unless speech recognition
+  corrected those words or it is the line's final answer. Asking the model isn't enough: requests
+  running at the same time start from different wordings, so two wordings took turns on screen.
+  Measured on 3 minutes each of two YouTube videos (same captions replayed in real time):
+  erasure 1.2–2.0 → 0.9–1.0, line starts rewritten 34–60 → 12–31 per video, median delay about
+  the same (500–580 ms), p90 1.1–1.4 s. Dropping up to two in a row: same rewrites, p90 1.5 s.
 - Rejected after measuring:
   - Sending only new words, or chaining with `previous_response_id`: slower, needs
     `store: true`, translated worse.
   - Translating clause by clause (split at punctuation, locked clauses frozen): p90 latency
     707 → 526 ms, but erasure 2.9, 98 requests per minute, and the model repeated earlier
     clauses.
-  - Ending caption lines at locked sentence ends (shorter lines, shorter requests): the speech
-    engine ends every unfinished guess with a period and the stabilizer keeps locked words'
-    on-screen punctuation, so lines were cut mid-sentence ("It was the age." / "of wisdom,")
-    and fragments were translated into garbage. Would need the engine's raw punctuation.
+  - Letting the model return only the text after a fixed start: it lost track of where to go on,
+    so lines were garbled ("然后我脆弱。") and erasure rose to 3–5.
   - Sending a change that came within `partialDebounceMs` once the interval ends, instead of
     dropping it: at 500 ms no fewer requests; at 1000 ms 49/min, median 669 ms, p90 1199 ms,
     erasure 0.92, so no better than plain debounce below.
@@ -127,8 +133,26 @@ zh-CN, replaying 60 s of `tests/assets/two_cities.wav` in real time.
   Windows (`LanguageFontGroup`) for its UI font for the spoken and the target language; macOS
   and Linux keep Slint's default. DirectWrite's `MapCharacters` works too but needs a COM class
   implementing `IDWriteTextAnalysisSource`.
+- **Each sentence is a caption line.** The stabilizer ends a line when the last guesses agree,
+  in the engine's raw punctuation, that a sentence ended and another one follows. It never uses
+  the punctuation at the end of a guess (about 2 in 3 unfinished guesses end with a made-up
+  period) and doesn't show it either, since the translator took it for a sentence end. An
+  earlier version used the on-screen punctuation and cut lines mid-sentence. On the two videos,
+  together with the next two points: average line 120/115 → 83/47 characters, caption erasure
+  1.22/1.32 → 1.04/0.85.
+- **Words after a sentence end are held back until the next guess confirms it**, so they never
+  jump from one line to the next (and never get into the old line's translation). Splitting on
+  the first guess would be faster, but 1 in 5 of those sentence ends is gone in the next guess.
+  Cost: a word waits 20–60 ms longer on average.
+- Moonshine cuts speech without a pause, even mid-sentence, often repeating a word.
+  `vad_max_segment_duration` sets when, but not in exact seconds: 20 cut after 13.4 s. 20 instead of
+  its default 15: cut lines 26 → 17 on the two videos (19 before sentences had their own lines),
+  caption erasure +0.03–0.17, p95 update time +40–50 ms. 30 and 45 save few more and are slower.
+  Some lines are still cut there. After such a cut the segments overlap by 0.48 s (after
+  a pause by less than 0.3 s), which is how the stabilizer knows it may drop repeated words.
 - The caption stabilizer (`src/Stabilizer.*`) follows Google's research on stable live
-  translation; see README and the end-to-end test's erasure numbers before changing it.
+  translation; see `docs/stabilizer.md` and the end-to-end test's erasure numbers before
+  changing it.
 
 ## Secrets and temporary files
 
