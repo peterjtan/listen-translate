@@ -81,7 +81,10 @@ export component Overlay inherits Window {
             // color. With left alignment + greedy word-wrap the prefix glyphs line up exactly.
             if root.show-original: Rectangle {
                 height: full.preferred-height;
+                // Both start at the top. Slint centers a Text without a "y", which would misplace
+                // the locked prefix whenever it has fewer rows than the full text.
                 full := Text {
+                    y: 0;
                     width: parent.width;
                     text: line.stable + line.tentative;
                     color: line.is-final ? root.text-color : root.text-color.with-alpha(0.65);
@@ -91,6 +94,7 @@ export component Overlay inherits Window {
                     wrap: word-wrap;
                 }
                 Text {
+                    y: 0;
                     width: parent.width;
                     text: line.stable;
                     color: root.text-color;
