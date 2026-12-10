@@ -19,7 +19,12 @@ std::string instructions(const std::string& source, const std::string& target) {
            "The caption keeps growing while the person speaks, and its translation is already "
            "on screen. When the message includes the translation shown so far, begin your "
            "answer with that exact text wherever it still fits, and change it only if the new "
-           "words make it wrong. Then continue with the translation of the new words.";
+           "words make it wrong. Then continue with the translation of the new words. "
+           // Without this, words first heard wrong (e.g. "seasoning" for "season of light")
+           // kept their translation to the end of the line (measured).
+           "Speech recognition corrects words it first heard wrong, so the caption's earlier "
+           "words may differ from those the shown translation was made from: translate the "
+           "caption as it is now, and drop anything that no longer matches it.";
 }
 
 std::string input(const std::string& text, const std::string& shownTranslation) {
