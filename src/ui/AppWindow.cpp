@@ -2,6 +2,7 @@
 
 #include "audio/SystemAudioCapture.h"
 #include "ui/SettingsForm.h"
+#include "ui/SystemFont.h"
 
 #include <chrono>
 #include <magic_enum/magic_enum.hpp>
@@ -210,6 +211,12 @@ void AppWindow::applyAppearance() {
     m_overlay->set_show_translation(appearance.showTranslation);
     m_overlay->set_text_color(parseHexColor(appearance.textColor, white));
     m_overlay->set_translation_color(parseHexColor(appearance.translationColor, softYellow));
+
+    // The operating system's font for each language (see SystemFont.h).
+    std::string originalFont = systemFontFor(m_settings.asr.language);
+    std::string translationFont = systemFontFor(m_settings.translation.targetLanguage);
+    m_overlay->set_original_font_family(slint::SharedString(originalFont));
+    m_overlay->set_translation_font_family(slint::SharedString(translationFont));
 }
 
 // ----- Settings window -----

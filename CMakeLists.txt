@@ -76,7 +76,13 @@ add_library(listen_translate_core STATIC
     src/ui/AppWindow.cpp
     src/ui/CaptionBoard.cpp
     src/ui/SettingsForm.cpp
+    src/ui/SystemFont.cpp
 )
+
+if(WIN32)
+    # Windows Runtime: asks Windows which font to use for a language (src/ui/SystemFont.cpp).
+    target_link_libraries(listen_translate_core PUBLIC windowsapp)
+endif()
 
 if(APPLE)
     # macOS needs a Core Audio "tap" to expose system audio as an input device for miniaudio.

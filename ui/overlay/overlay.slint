@@ -11,6 +11,10 @@ export component Overlay inherits Window {
     in property <float> bg-opacity: 0.55;
     in property <length> font-size: 26px;
     in property <length> translation-font-size: 22px;
+    // Fonts for the spoken and the translated language, as the operating system recommends
+    // them ("" = Slint's default font).
+    in property <string> original-font-family;
+    in property <string> translation-font-family;
     in property <length> caption-width: 900px;
     in property <color> text-color: white;
     in property <color> translation-color: #ffd966;
@@ -81,6 +85,7 @@ export component Overlay inherits Window {
                     width: parent.width;
                     text: line.stable + line.tentative;
                     color: line.is-final ? root.text-color : root.text-color.with-alpha(0.65);
+                    font-family: root.original-font-family;
                     font-size: root.font-size;
                     font-weight: 600;
                     wrap: word-wrap;
@@ -89,6 +94,7 @@ export component Overlay inherits Window {
                     width: parent.width;
                     text: line.stable;
                     color: root.text-color;
+                    font-family: root.original-font-family;
                     font-size: root.font-size;
                     font-weight: 600;
                     wrap: word-wrap;
@@ -97,6 +103,7 @@ export component Overlay inherits Window {
             if root.show-translation && line.translation != "": Text {
                 text: line.translation;
                 color: root.translation-color;
+                font-family: root.translation-font-family;
                 font-size: root.translation-font-size;
                 wrap: word-wrap;
             }
