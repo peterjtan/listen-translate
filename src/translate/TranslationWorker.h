@@ -10,6 +10,13 @@
 //   starts is skipped, and a translation older than the one shown is never shown.
 // - Each request includes the translation the line shows now, so the model keeps its wording
 //   instead of rephrasing the line on every update (the main cause of translation flicker).
+//   When the line got shorter because its last words moved to the next line, only the fixed
+//   start (see below) is included: the model would keep the translation of those words too.
+// - Models don't always keep it, and requests running at the same time start from different
+//   wordings. So the first wording shown wins: once an answer is complete, the start of it is
+//   fixed, and answers that change it are not shown, because the reader would have to start the
+//   line again. Exceptions: speech recognition corrected the words it was made from, the answer
+//   before it was already rejected for this, or it is the final answer for the line.
 // - The translation streams in: the line grows as the pieces arrive. A newer request for a
 //   line that already shows a translation starts from nothing, so its text replaces what is
 //   shown only once it has caught up (or is complete). Otherwise every new request would
@@ -64,10 +71,21 @@ class TranslationWorker {
         Clock::time_point sentAt;
     };
 
-    // What a line shows, and from which request.
+    using Words = std::vector<std::string>;
+
+    // The start of a translation that stays as it is while the caption starts with `sourceWords`.
+    struct FixedStart {
+        std::string text;
+        Words sourceWords;
+    };
+
+    // What a line shows, which caption text it translates, and from which request it is.
     struct ShownTranslation {
         std::string text;
+        std::string sourceText;
         uint64_t requestNumber = 0;
+        std::vector<FixedStart> fixedStarts; // each one extends the one before it
+        int rejectedAnswers = 0;             // in a row, for changing the fixed start
     };
 
     bool shouldTranslate(const Caption& caption, const std::string& textToTranslate) const;
@@ -76,6 +94,10 @@ class TranslationWorker {
     void run();
     bool isOutdated(const Request& request);
     void translate(const Request& request);
+    // The longest fixed start that still applies to the caption `text` ("" if none).
+    static std::string fixedStartFor(const ShownTranslation& shown, const std::string& text);
+    // Fixes the start of the complete translation the line shows now.
+    static void fixStart(ShownTranslation& shown);
     // Shows (the visible part of) `translation` for the request's line, if it should replace
     // what the line shows now. `complete` is true for the finished answer.
     void show(const Request& request, const std::string& translation, bool complete);
