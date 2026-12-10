@@ -2,12 +2,14 @@
 
 #include "Problems.h"
 
-#include <chrono>
 #include <exception>
+#include <functional>
 #include <optional>
 #include <tuple>
 
 namespace {
+
+constexpr int s_timeoutMs = 10'000;
 
 std::string instructions(const std::string& source, const std::string& target) {
     return "Translate live speech captions from " + source + " to " + target + ". " +
@@ -42,6 +44,66 @@ std::string withoutTrailingSlashes(std::string url) {
     return url;
 }
 
+// The calling thread's HTTP session. It is kept between requests so its connection stays open:
+// a new connection costs DNS, TCP and TLS round trips before the model even sees the request
+// (measured against api.openai.com: about 65 ms more per request, up to 150 ms).
+// liboai's Responses::create_stream opens a new connection every time, so it isn't used.
+liboai::netimpl::Session& threadSession() {
+    thread_local liboai::netimpl::Session session;
+    return session;
+}
+
+// Sends `body` as a POST to `url` on this thread's session. Each piece of the answer is passed
+// to `onBytes` as it arrives. Throws UserFacingError if the request fails.
+void postStreaming(
+    const std::string& url,
+    const std::string& body,
+    const std::function<void(const std::string& bytes)>& onBytes
+) {
+    const liboai::Authorization& authorization = liboai::Authorization::Authorizer();
+    liboai::netimpl::components::Header headers = authorization.GetAuthorizationHeaders();
+    headers["Content-Type"] = "application/json";
+
+    const auto writeCallback = [&](std::string bytes, intptr_t) {
+        onBytes(bytes);
+        return true;
+    };
+
+    liboai::netimpl::Session& session = threadSession();
+    // Forgets the previous request's options; the open connection is kept.
+    session.ClearContext();
+    liboai::netimpl::set_options(
+        session,
+        liboai::netimpl::components::Url{url},
+        headers,
+        authorization.GetProxies(),
+        authorization.GetProxyAuth(),
+        liboai::netimpl::components::Timeout{s_timeoutMs},
+        liboai::netimpl::components::Body{body},
+        liboai::netimpl::components::WriteCallback{writeCallback}
+    );
+
+    try {
+        std::ignore = session.ExecuteDetailed("POST");
+    } catch (const liboai::exception::ApiError& error) {
+        long status = error.result.response.status_code;
+        throw UserFacingError(
+            translationFailureSummary(status),
+            url + ": " + error.what() + " " + error.error.dump()
+        );
+    } catch (const liboai::exception::ApiRateLimited& error) {
+        // HTTP 429. Its own type: it is not an ApiError or an OpenAIException.
+        long status = error.result.response.status_code;
+        throw UserFacingError(
+            translationFailureSummary(status),
+            url + ": " + error.what() + " " + error.error.dump()
+        );
+    } catch (const liboai::exception::OpenAIException& error) {
+        // Connection problems: no answer from the server at all.
+        throw UserFacingError(translationFailureSummary(0), url + ": " + error.what());
+    }
+}
+
 } // namespace
 
 OpenAiCompatibleTranslator::OpenAiCompatibleTranslator(
@@ -50,12 +112,11 @@ OpenAiCompatibleTranslator::OpenAiCompatibleTranslator(
     std::string model,
     nlohmann::json requestFields
 ) :
-    m_baseUrl(withoutTrailingSlashes(std::move(baseUrl))),
+    m_url(withoutTrailingSlashes(std::move(baseUrl)) + "/responses"),
     m_model(std::move(model)),
     m_requestFields(
         requestFields.is_object() ? std::move(requestFields) : nlohmann::json::object()
-    ),
-    m_responses(m_baseUrl) {
+    ) {
     // liboai keeps one API key for the whole program. Only one translator exists at a time (the
     // pipeline is stopped before a new one starts), and requests only read the key.
     // An empty key can't be set (SetKey fails only then); a placeholder keeps the previous
@@ -74,58 +135,58 @@ std::string OpenAiCompatibleTranslator::translate(
     request["model"] = m_model;
     request["instructions"] = instructions(source, target);
     request["input"] = input(text, shownTranslation);
+    request["stream"] = true;
 
+    // What the streamed events told us.
     std::string answer;
+    bool completed = false;
     std::string failure; // the server's description of a failed response
-    // The callback runs inside libcurl (C code), which exceptions must not pass through. One
-    // is kept and rethrown after the request.
-    std::exception_ptr callbackError;
+
+    // The event handler runs inside libcurl (C code), which exceptions must not pass through.
+    // One is kept, the rest of the stream ignored, and the exception rethrown afterwards.
+    std::exception_ptr handlerError;
     const auto onEvent = [&](const liboai::SseEvent& event) {
+        if (handlerError) {
+            return false;
+        }
         try {
             if (const std::optional<std::string> piece = event.text_delta()) {
                 answer += *piece;
                 if (onDelta) {
                     onDelta(*piece);
                 }
+            } else if (event.type == "response.completed") {
+                completed = true;
             } else if (event.type == "error" || event.type == "response.failed") {
                 failure = event.data;
             }
-            return true;
         } catch (...) {
-            callbackError = std::current_exception();
-            return false;
+            handlerError = std::current_exception();
         }
+        return true;
     };
 
-    const std::string url = m_baseUrl + "/responses";
-    liboai::ParsedStreamResult result;
-    try {
-        result = m_responses.create_stream(request, onEvent, {.timeout = std::chrono::seconds(10)});
-    } catch (const liboai::exception::ApiError& error) {
-        throw UserFacingError(
-            translationFailureSummary(error.result.response.status_code),
-            url + ": " + error.what() + " " + error.error.dump()
-        );
-    } catch (const liboai::exception::OpenAIException& error) {
-        // Connection problems: no answer from the server at all.
-        throw UserFacingError(translationFailureSummary(0), url + ": " + error.what());
-    }
+    liboai::SseParser parser(onEvent);
+    postStreaming(m_url, request.dump(), [&](const std::string& bytes) {
+        parser.feed(bytes);
+    });
+    parser.finish();
 
-    if (callbackError) {
-        std::rethrow_exception(callbackError);
+    if (handlerError) {
+        std::rethrow_exception(handlerError);
     }
-    if (result.status == liboai::StreamStatus::failed) {
+    if (!failure.empty()) {
         throw UserFacingError("Translation failed: the server reported an error.", failure);
     }
-    if (result.status != liboai::StreamStatus::completed) {
+    if (!completed) {
         throw UserFacingError(
             "Translation failed: the answer was cut off.",
-            url + ": the stream ended without response.completed."
+            m_url + ": the stream ended without response.completed."
         );
     }
     answer = trimmedText(answer);
     if (answer.empty()) {
-        throw UserFacingError("Translation failed: the model gave no answer.", url);
+        throw UserFacingError("Translation failed: the model gave no answer.", m_url);
     }
     return answer;
 }

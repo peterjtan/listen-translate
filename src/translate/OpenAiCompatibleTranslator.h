@@ -1,7 +1,8 @@
 #pragma once
 
 // Translation through the OpenAI Responses API (POST <base URL>/responses), streamed. Works
-// with OpenAI and the providers that offer the same API.
+// with OpenAI and the providers that offer the same API. Each calling thread keeps its HTTP
+// connection open between requests.
 
 #include "translate/Translator.h"
 
@@ -27,8 +28,7 @@ class OpenAiCompatibleTranslator : public Translator {
     ) override;
 
   private:
-    std::string m_baseUrl;
+    std::string m_url; // <base URL>/responses
     std::string m_model;
     nlohmann::json m_requestFields;
-    liboai::Responses m_responses;
 };
