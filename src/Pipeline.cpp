@@ -134,13 +134,14 @@ void Pipeline::pollRecognizer(
         if (segment.text.empty()) {
             continue;
         }
-        Caption caption = stabilizer.update(segment);
-        if (caption.isFinal) {
-            spdlog::debug("Caption: {}", caption.stable);
-        }
-        m_listener.onCaption(m_id, caption);
-        if (translationWorker != nullptr) {
-            translationWorker->submit(caption);
+        for (const Caption& caption : stabilizer.update(segment)) {
+            if (caption.isFinal) {
+                spdlog::debug("Caption: {}", caption.stable);
+            }
+            m_listener.onCaption(m_id, caption);
+            if (translationWorker != nullptr) {
+                translationWorker->submit(caption);
+            }
         }
     }
 }

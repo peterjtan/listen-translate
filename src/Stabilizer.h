@@ -1,6 +1,7 @@
 #pragma once
 
-// Keeps the in-progress caption from jumping around.
+// Keeps the in-progress caption from jumping around. docs/stabilizer.md explains it with diagrams
+// and examples.
 //
 // The speech engine re-guesses the current sentence several times a second, and each guess can
 // differ from the previous one. Showing every guess as-is makes the text flicker. This class
@@ -28,7 +29,14 @@
 //    out shorter, and they keep their on-screen spelling when a guess differs only in capitals
 //    or punctuation.
 //
-// When the engine says a sentence is finished, its final text always wins.
+// When the engine says a segment is finished, its final text always wins.
+//
+// It also decides where caption lines end. The engine only ends a segment at a pause or after
+// about 13 seconds, so one segment can hold several sentences. Each sentence becomes a line of
+// its own as soon as the last N guesses agree that it ended and that another one follows. This
+// uses the engine's guesses, not the text on screen, and never the punctuation at the end of a
+// guess: the engine puts a period there even in the middle of a sentence. Until the sentence end
+// is confirmed, the words after it are not shown, so they never jump from one line to the next.
 
 #include "asr/SpeechRecognizer.h"
 
@@ -39,9 +47,10 @@
 #include <string>
 #include <vector>
 
-// What the UI shows for one sentence.
+// What the UI shows for one caption line, usually a sentence.
 struct Caption {
-    // Same id as the Segment it came from, so the UI can update the right line.
+    // Stays the same while the line changes, so the UI can update it. Newer lines have higher
+    // ids. (Not the Segment's id: one segment can become several lines.)
     uint64_t id = 0;
 
     // Words that are not expected to change any more.
@@ -50,7 +59,7 @@ struct Caption {
     // Words after `stable` that may still be corrected.
     std::string tentative;
 
-    // True when the engine has finished this sentence.
+    // True when this line will not change any more.
     bool isFinal = false;
 
     std::string fullText() const;
@@ -62,13 +71,23 @@ class Stabilizer {
     // `heldBackWords`: how many words at the end of an unfinished guess are not shown.
     Stabilizer(int requiredAgreements, int heldBackWords);
 
-    // Takes the engine's latest guess for a segment and returns what should be displayed.
-    Caption update(const Segment& segment);
+    // Takes the engine's latest guess for a segment and returns the lines that changed, oldest
+    // first: any that are now finished, then the one still being spoken.
+    std::vector<Caption> update(const Segment& segment);
 
   private:
     using Words = std::vector<std::string>;
 
-    void startNewSegment(uint64_t segmentId);
+    void startNewSegment(const Segment& segment);
+    void startNewLine();
+    // `words` without the words at the start that the previous segment already ended with.
+    Words withoutRepeatedStart(const Words& words) const;
+    // The part of a guess that isn't in a finished line yet.
+    Words wordsAfterFinishedLines(const Words& words) const;
+    // Where the current line can end, if the last guesses agree on it.
+    std::optional<size_t> confirmedLineEnd(const Words& latestGuess) const;
+    Caption finishLine(const Words& line);
+    std::vector<Caption> finalLines(Words words);
     void rememberGuess(const Words& guess);
     void updateLockedWords(const Words& latestGuess);
     size_t countWordsLastGuessesAgreeOn(size_t guessCount) const;
@@ -80,16 +99,24 @@ class Stabilizer {
     // How many words at the end of each unfinished guess are held back.
     size_t m_heldBackWords;
 
-    // The segment we are currently tracking. A new id means a new sentence started.
+    // The segment we are currently tracking.
     std::optional<uint64_t> m_currentSegmentId;
 
-    // The most recent guesses for the current segment, oldest first, each split into words.
+    // The words of this segment that are in finished lines, without spaces.
+    Words m_finishedWords;
+
+    // The last words of the previous segment if this one can repeat them, otherwise empty.
+    Words m_wordsBeforeCut;
+
+    uint64_t m_currentLineId = 0;
+
+    // The most recent guesses for the current line, oldest first, each split into words.
     std::deque<Words> m_recentGuesses;
 
-    // Words at the start of the sentence that we have locked.
+    // Words at the start of the line that we have locked.
     Words m_lockedWords;
 
-    // Everything currently on screen for this segment (locked words first).
+    // Everything currently on screen for this line (locked words first).
     Words m_shownWords;
 };
 

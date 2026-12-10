@@ -148,6 +148,7 @@ TEST(MoonshineEndToEnd, StreamsAWavFileAndProducesFinishedLines) {
     DisplayDelayMeter delayMeter;
     std::vector<double> pollMilliseconds;
     std::vector<std::string> finishedLines;
+    std::string finishedTextOfSegment; // the current segment's lines that are already finished
 
     size_t chunkCount = audio.size() / samplesPerChunk;
     for (size_t chunkIndex = 0; chunkIndex < chunkCount; chunkIndex++) {
@@ -174,24 +175,31 @@ TEST(MoonshineEndToEnd, StreamsAWavFileAndProducesFinishedLines) {
             if (!segment.isFinal) {
                 delayMeter.recordEngineGuess(segment.id, segment.text, audioSeconds);
             }
-            Caption caption = stabilizer.update(segment);
-            erasureCounter.recordShownText(caption.id, caption.fullText(), caption.isFinal);
-            if (caption.isFinal) {
-                delayMeter.recordFinalText(caption.id, caption.fullText(), audioSeconds);
-                finishedLines.push_back(caption.stable);
-            } else {
-                delayMeter.recordShownText(caption.id, caption.fullText(), audioSeconds);
+            // Measured per segment, so moving words to a new line doesn't count as erasing them.
+            std::string shownText = finishedTextOfSegment;
+            for (const Caption& caption : stabilizer.update(segment)) {
+                shownText = finishedTextOfSegment + caption.fullText();
+                if (caption.isFinal) {
+                    finishedTextOfSegment += caption.stable + " ";
+                    finishedLines.push_back(caption.stable);
+                }
+                if (!printCaptions) {
+                    continue;
+                }
+                if (caption.isFinal) {
+                    std::cout << "[" << audioSeconds << "s] FINAL  " << caption.stable << "\n";
+                } else {
+                    // The tentative part is printed dimmed.
+                    std::cout << "[" << audioSeconds << "s] " << caption.stable << "\033[2m"
+                              << caption.tentative << "\033[0m\n";
+                }
             }
-
-            if (!printCaptions) {
-                continue;
-            }
-            if (caption.isFinal) {
-                std::cout << "[" << audioSeconds << "s] FINAL  " << caption.stable << "\n";
+            erasureCounter.recordShownText(segment.id, shownText, segment.isFinal);
+            if (segment.isFinal) {
+                delayMeter.recordFinalText(segment.id, shownText, audioSeconds);
+                finishedTextOfSegment.clear();
             } else {
-                // The tentative part is printed dimmed.
-                std::cout << "[" << audioSeconds << "s] " << caption.stable << "\033[2m"
-                          << caption.tentative << "\033[0m\n";
+                delayMeter.recordShownText(segment.id, shownText, audioSeconds);
             }
         }
     }

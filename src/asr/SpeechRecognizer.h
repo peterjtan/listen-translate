@@ -22,6 +22,9 @@ struct Segment {
     std::string text;
     // True once the engine will never change this segment again.
     bool isFinal = false;
+    // True if the engine cut continuous speech before this segment and heard the last moment of
+    // the previous one again, so this one can start with words that were already recognized.
+    bool overlapsPrevious = false;
 };
 
 class SpeechRecognizer {

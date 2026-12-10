@@ -11,10 +11,27 @@ namespace {
 // we turn that off and let poll() do all the updates.
 const double s_noAutomaticUpdates = std::numeric_limits<double>::infinity();
 
+// Limits how long speech without a pause can get before it is cut, even in the middle of a
+// sentence; the next segment often repeats a word. Moonshine cuts earlier than this value says (20
+// cut after 13.4 s, measured). Its default is 15. Longer means fewer cut
+// sentences, but more audio to analyze on each update (measured on two videos, 6 minutes: 15 s
+// cut 26 lines, 20 s cut 17; beyond that few are saved and updates get slower).
+const char* const s_maxSegmentSeconds = "20";
+
+// After such a cut, the next segment starts 0.48 s before the previous one ended. After a pause
+// they overlap too, but by less than 0.3 s and without repeated words (measured).
+constexpr float s_minCutOverlapSeconds = 0.4f;
+
 } // namespace
 
 MoonshineRecognizer::MoonshineRecognizer(const std::string& modelDir, MoonshineModel model) :
-    m_transcriber(modelDir, static_cast<moonshine::ModelArch>(model)),
+    m_transcriber(
+        modelDir,
+        static_cast<moonshine::ModelArch>(model),
+        s_noAutomaticUpdates,
+        "", // no spelling model
+        {{"vad_max_segment_duration", s_maxSegmentSeconds}}
+    ),
     m_stream(m_transcriber.createStream(s_noAutomaticUpdates)) {
     m_stream.start();
     spdlog::info("Moonshine {} loaded from {}", magic_enum::enum_name(model), modelDir);
@@ -38,7 +55,15 @@ std::vector<Segment> MoonshineRecognizer::poll() {
     }
 
     std::vector<Segment> changedSegments;
+    const moonshine::TranscriptLine* previousLine = nullptr;
     for (const moonshine::TranscriptLine& line : transcript.lines) {
+        bool overlapsPrevious = false;
+        if (previousLine != nullptr) {
+            float previousEnd = previousLine->startTime + previousLine->duration;
+            overlapsPrevious = previousEnd - line.startTime >= s_minCutOverlapSeconds;
+        }
+        previousLine = &line;
+
         bool hasChanged = line.isNew || line.isUpdated;
         if (!hasChanged) {
             continue;
@@ -48,6 +73,7 @@ std::vector<Segment> MoonshineRecognizer::poll() {
                 .id = line.lineId,
                 .text = line.text,
                 .isFinal = line.isComplete,
+                .overlapsPrevious = overlapsPrevious,
             }
         );
     }
