@@ -1,5 +1,6 @@
 # Downloads the prebuilt Moonshine speech library for this platform and exposes it as the
-# `moonshine` CMake target.
+# `moonshine` CMake target. Windows ARM64 has no prebuilt library; there it is built from source
+# (MoonshineWindowsArm64.cmake).
 #
 # Set MOONSHINE_DIR to use a local build instead (a folder containing include/ and lib/).
 
@@ -14,12 +15,6 @@ else()
 endif()
 
 if(TARGET_PROCESSOR MATCHES "arm64|aarch64|ARM64")
-    if(WIN32)
-        message(FATAL_ERROR
-            "Moonshine has no Windows ARM64 build. Build for x64 instead (it runs under "
-            "emulation): use the x64 compiler, e.g. a \"x64 Native Tools\" or "
-            "\"ARM64_x64 Cross Tools\" command prompt.")
-    endif()
     set(MOONSHINE_ARCH arm64)
 else()
     set(MOONSHINE_ARCH x86_64)
@@ -33,7 +28,10 @@ else()
     set(MOONSHINE_PLATFORM linux-${MOONSHINE_ARCH})
 endif()
 
-if(NOT MOONSHINE_DIR)
+if(NOT MOONSHINE_DIR AND WIN32 AND MOONSHINE_ARCH STREQUAL "arm64")
+    # No prebuilt download for Windows ARM64: built from source instead (sets MOONSHINE_DIR).
+    include("${CMAKE_CURRENT_LIST_DIR}/MoonshineWindowsArm64.cmake")
+elseif(NOT MOONSHINE_DIR)
     CPMAddPackage(
         NAME MoonshineVoice
         VERSION ${MOONSHINE_VERSION}

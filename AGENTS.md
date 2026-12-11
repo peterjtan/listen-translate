@@ -20,12 +20,13 @@ clang-format -i <changed files>                           # style is enforced by
 - Dependencies come through CPM, cached in `cmake-cache/` (git-ignored). **All dependency
   versions are in the block at the top of `CMakeLists.txt`**; the download logic is in
   `cmake/*.cmake`.
-- **Windows:** use Visual Studio's x64 compiler, with its bundled CMake and Ninja, and an
-  installed Slint (`-DCMAKE_PREFIX_PATH=<Slint folder>`; see README). x64 only: Moonshine has no
-  Windows ARM64 build (on ARM64 PCs the x64 app runs under emulation). Everything else needed
+- **Windows:** use Visual Studio's compiler for the target (x64 or ARM64), with its bundled
+  CMake and Ninja, and an installed Slint for the same processor
+  (`-DCMAKE_PREFIX_PATH=<Slint folder>`; see README). Everything else needed
   (`/utf-8`, the GUI entry point, curl without libpsl) is set in the CMake files.
-- CI (`.github/workflows/cmake.yml`) builds and runs the unit tests on macOS, Windows and Linux;
-  the model test is skipped there. The app has been run by hand on macOS and Windows, not Linux.
+- CI (`.github/workflows/cmake.yml`) builds and runs the unit tests on macOS, Windows (x64 and
+  ARM64) and Linux; the model test is skipped there. The app has been run by hand on macOS and
+  Windows, not Linux.
 - Run the build and the tests after every change, and say plainly what was and wasn't verified
   (for example "not tested against the real API", "not seen on screen").
 - **Measuring:** `RUN_MODEL_TESTS=1` runs the end-to-end model test (caption latency and
@@ -133,6 +134,13 @@ zh-CN, replaying 60 s of `tests/assets/two_cities.wav` in real time.
 **Other**
 - Slint uses the **prebuilt download** (macOS arm64, Linux) or an installed Slint (Windows); the
   configure stops otherwise. No build from source.
+- **Moonshine on Windows ARM64 is built from source** (`cmake/MoonshineWindowsArm64.cmake`),
+  since Moonshine publishes no Windows ARM64 build, with Microsoft's ARM64 build of the ONNX
+  Runtime version Moonshine bundles elsewhere. Worth it: Moonshine's benchmark on `two_cities.wav`,
+  average update 37 → 20 ms (Tiny) and 122 → 57 ms (Small) compared with the x64 build under
+  emulation; end-to-end p95 51 → 31 ms (Tiny), same captions. Its first configure takes about
+  2 minutes (177 MB source download, then a build). If Moonshine starts publishing a Windows
+  ARM64 build, use that instead.
 - **Fonts come from the OS**, never a hard-coded font name or language table. Slint falls back
   to system fonts per character but without the language, so on Windows some Chinese
   characters showed as empty boxes (with every Slint renderer). `src/ui/SystemFont.*` asks

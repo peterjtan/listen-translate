@@ -19,6 +19,9 @@ set(UTFCPP_VERSION 4.0.6)
 set(MINIAUDIO_VERSION 0.11.26)
 set(SLINT_VERSION 1.19.1)
 set(MOONSHINE_VERSION 0.1.6)
+# Only for Windows ARM64, where Moonshine is built from source: the ONNX Runtime version that
+# Moonshine bundles for the other platforms (core/third-party/onnxruntime in its source).
+set(ONNXRUNTIME_VERSION 1.23.2)
 set(GOOGLETEST_VERSION 1.17.0)
 
 set(CMAKE_CXX_STANDARD 20)

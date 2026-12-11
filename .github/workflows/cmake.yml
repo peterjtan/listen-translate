@@ -29,7 +29,14 @@ jobs:
         os:
           - ubuntu-latest
           - windows-latest
+          - windows-11-arm
           - macos-latest
+        include:
+          # The compiler each Windows runner uses: native for its processor.
+          - os: windows-latest
+            msvc-arch: x64
+          - os: windows-11-arm
+            msvc-arch: arm64
 
     steps:
       - uses: actions/checkout@v7
@@ -46,7 +53,7 @@ jobs:
         if: runner.os == 'Windows'
         uses: TheMrMilchmann/setup-msvc-dev@v4
         with:
-          arch: x64
+          arch: ${{ matrix.msvc-arch }}
 
       - name: Install Windows dependencies
         if: runner.os == 'Windows'

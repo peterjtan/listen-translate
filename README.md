@@ -6,19 +6,21 @@ Live captions and translation for whatever your computer is playing, shown in an
 semi-transparent "lyrics" window. C++20, with a Slint UI and on-device speech recognition
 (Moonshine).
 
-Platforms: macOS 14.2+ and Windows (x64; tested). Linux builds and passes the unit tests in CI,
-but the app itself hasn't been run there yet.
+Platforms: macOS 14.2+ and Windows (x64 and ARM64; tested). Linux builds and passes the unit
+tests in CI, but the app itself hasn't been run there yet.
 
 ## Build & run
 
 You need CMake (3.24+), Ninja and a C++20 compiler. On macOS: `brew install cmake ninja`.
 
 On Windows: Visual Studio's "Desktop development with C++" includes CMake and Ninja; run the
-commands below from an "x64 Native Tools" prompt. Install Slint first with the
-`Slint-cpp-<version>-win64-MSVC-AMD64.exe` installer from
-[Slint's releases](https://github.com/slint-ui/slint/releases) (version in `CMakeLists.txt`),
-and add `-DCMAKE_PREFIX_PATH=<Slint folder>` to step 1. Build for x64: Moonshine has no
-Windows ARM64 build, and the x64 app runs on ARM64 Windows under emulation.
+commands below from the "Native Tools" prompt for your processor ("x64" or "ARM64"). Install
+Slint first with the matching `Slint-cpp-<version>-win64-MSVC-AMD64.exe` or `-ARM64.exe`
+installer from [Slint's releases](https://github.com/slint-ui/slint/releases) (version in
+`CMakeLists.txt`), and add `-DCMAKE_PREFIX_PATH=<Slint folder>` to step 1. On ARM64, the first
+configure also builds Moonshine from source (about 2 minutes, including a 177 MB download),
+since Moonshine publishes no Windows ARM64 build. The native ARM64 app recognizes speech about
+twice as fast as the x64 app under emulation.
 
 ```sh
 # 1. Configure: read CMakeLists.txt, download dependencies, generate the build files.
@@ -147,6 +149,7 @@ TEST_SECONDS=180 QUIET=1` (`QUIET` hides the caption-by-caption output).
 | `cmake/Dependencies.cmake` | The small libraries: json, magic_enum, spdlog, cpr, utfcpp, miniaudio |
 | `cmake/Slint.cmake` | Slint UI toolkit: prebuilt download, or an installed Slint where there is none |
 | `cmake/Moonshine.cmake` | Downloads the prebuilt Moonshine library for the current platform |
+| `cmake/MoonshineWindowsArm64.cmake` | Builds Moonshine from source, with Microsoft's ARM64 ONNX Runtime |
 | `cmake/Tests.cmake` | GoogleTest and the test executable |
 
 ### Threads
@@ -198,7 +201,8 @@ All fetched automatically by CMake (versions at the top of `CMakeLists.txt`, dow
 | Library | Used for |
 |---|---|
 | Slint 1.19 | UI (prebuilt on macOS arm64 / Linux; Windows: install Slint first) |
-| Moonshine 0.1.6 | On-device streaming speech recognition |
+| Moonshine 0.1.6 | On-device streaming speech recognition (prebuilt; built from source on Windows ARM64) |
+| ONNX Runtime 1.23.2 | Runs Moonshine's models (bundled with Moonshine; on Windows ARM64 Microsoft's build) |
 | miniaudio | Audio capture, conversion to 16 kHz mono, ring buffer; WAV reading in tests |
 | cpr (libcurl) | HTTP for Google Translate and model downloads |
 | liboai (maintained fork) | OpenAI Responses API: sends the request JSON as is and parses the stream |

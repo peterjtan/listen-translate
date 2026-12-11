@@ -26,7 +26,8 @@ else()
     if(NOT Slint_FOUND)
         message(FATAL_ERROR
             "Slint has no prebuilt download for this platform (${CMAKE_SYSTEM_NAME} ${CMAKE_SYSTEM_PROCESSOR}). "
-            "Install Slint ${SLINT_VERSION} (on Windows: the Slint-cpp-${SLINT_VERSION}-win64-MSVC installer from "
+            "Install Slint ${SLINT_VERSION} (on Windows: the Slint-cpp-${SLINT_VERSION}-win64-MSVC-AMD64 or "
+            "-ARM64 installer, matching the compiler, from "
             "https://github.com/slint-ui/slint/releases) and configure again, passing "
             "-DCMAKE_PREFIX_PATH=<install folder> if CMake doesn't find it.")
     endif()
