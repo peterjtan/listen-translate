@@ -122,6 +122,32 @@ TEST(TranslationWorker, ANewRequestForALineOnlyEverExtendsItsTranslation) {
     }
 }
 
+TEST(TranslationWorker, TranslatesOnlyTheLockedWordsOfAnUnfinishedLine) {
+    TranslationSettings settings;
+    settings.translatePartials = true;
+    settings.partialDebounceMs = 0;
+    RecordingListener listener;
+    // The fake translator throws for any other text, so sending the dimmed words fails the test.
+    TranslationWorker worker(
+        std::make_unique<FakeTranslator>(std::map<std::string, std::string>{
+            {"good morning", "buenos días"},
+            {"good morning everyone", "buenos días a todos"},
+        }),
+        settings,
+        "en",
+        1,
+        listener
+    );
+
+    worker.submit(Caption{.id = 7, .stable = "good morning ", .tentative = "every"});
+    ASSERT_TRUE(listener.waitFor("buenos días"));
+    // Nothing locked yet: nothing to send.
+    worker.submit(Caption{.id = 8, .tentative = "hello"});
+    // A finished line is sent whole.
+    worker.submit(Caption{.id = 7, .stable = "good morning everyone", .isFinal = true});
+    ASSERT_TRUE(listener.waitFor("buenos días a todos"));
+}
+
 TEST(TranslationWorker, AnOlderAnswerThatArrivesLateIsNotShown) {
     TranslationSettings settings;
     settings.translatePartials = true;

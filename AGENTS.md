@@ -84,12 +84,18 @@ zh-CN, replaying 60 s of `tests/assets/two_cities.wav` in real time.
   because `App` stops the old pipeline before starting a new one); stream callbacks run inside
   libcurl, so no exception may escape them; `ApiRateLimited` (HTTP 429) is not an `ApiError` or
   `OpenAIException`, so it is caught separately.
-- Every request sends the **whole current line** (including words still being recognized) plus
-  the **translation currently shown**, with instructions to keep that wording where it still
-  fits (without it every shown character was rewritten about twice per line), and to follow
-  the caption when it **corrects words heard wrong** (without that, mistranslations of misheard
-  words stayed to the end of the line). It also forbids ellipses: the model marked unfinished
-  captions with "……" and then kept it as part of the shown translation.
+- A line still being spoken is sent **without its dimmed words** (only the locked ones; finished
+  lines are sent whole). Measured on a real-time replay of `two_cities.wav` (Small model):
+  requests 78 → 60, translations shown from words heard wrong 43–49% → 0%, erasure 0.62–0.83 →
+  0.35–0.66; but the median wait until a word's correct translation shows 400–530 → 870–920 ms
+  (p90 about the same, 0.9–1.4 s). Debounce 1000 ms saved more requests (46–48) with a lower
+  median (770–820 ms) but a worse p90 (1.5 s), and still translated misheard words (35–37%).
+- Every request sends the **current line** plus the **translation currently shown**, with
+  instructions to keep that wording where it still fits (without it every shown character was
+  rewritten about twice per line), and to follow the caption when it **corrects words heard
+  wrong** (without that, mistranslations of misheard words stayed to the end of the line). It
+  also forbids ellipses: the model marked unfinished captions with "……" and then kept it as part
+  of the shown translation.
 - **The start of a translation is fixed** by `TranslationWorker`: the first wording shown wins,
   and an answer that changes it is dropped (at most one in a row), unless speech recognition
   corrected those words or it is the line's final answer. Asking the model isn't enough: requests

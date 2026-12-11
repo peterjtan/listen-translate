@@ -4,7 +4,8 @@
 //
 // - Finished lines are always translated (once).
 // - Lines still being spoken are translated only if enabled, and at most once per
-//   `partialDebounceMs`, which limits API calls (cost).
+//   `partialDebounceMs`, which limits API calls (cost). Only their locked words are sent, not
+//   the dimmed ones that may still change.
 // - Several requests run at once, so new text never waits for an older request to finish.
 //   A request that is already outdated (a newer one for its line was submitted) before it
 //   starts is skipped, and a translation older than the one shown is never shown.
