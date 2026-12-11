@@ -13,8 +13,8 @@
 // al., 2020;
 // https://research.google/blog/stabilizing-live-speech-translation-in-google-translate/):
 //
-// 1. Local agreement: words at the start of the sentence that the last N guesses all agree on
-//    (N = requiredAgreements) become locked. Locked words normally only grow. If N guesses in
+// 1. Local agreement: the longest start that the last N guesses have in common
+//    (N = requiredAgreements) becomes locked. Locked words normally only grow. If N guesses in
 //    a row agree on a different word, the correction is accepted, so rewrites still happen,
 //    but deliberately. Words are compared ignoring capitals and punctuation, which
 //    the engine changes often and which matter little to the reader.

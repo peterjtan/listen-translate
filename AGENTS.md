@@ -150,6 +150,14 @@ zh-CN, replaying 60 s of `tests/assets/two_cities.wav` in real time.
   caption erasure +0.03–0.17, p95 update time +40–50 ms. 30 and 45 save few more and are slower.
   Some lines are still cut there. After such a cut the segments overlap by 0.48 s (after
   a pause by less than 0.3 s), which is how the stabilizer knows it may drop repeated words.
+- **Moonshine's word timestamps are not used** to decide which words to hold back (the idea of
+  AlignAtt, from SimulStreaming). Moonshine 0.1.6 gets them wrong while speculative decoding is
+  on (moonshine-ai/moonshine#247: 55–62% of words had zero or negative length) and always reports
+  confidence 1.0 (#230). With speculative decoding off they are right, but p95 update time rose
+  54 → 100 ms (Tiny) and 140 → 241 ms (Small), plus a 32/81 MB download. And they predict
+  changes no better than a word's position: holding back words that end within 0.1 s of the
+  audio end held back 111 words to catch 26 later changes (Small), "the last word" 67 to catch
+  27. Measured on `two_cities.wav`. Revisit only once #247 is fixed.
 - The caption stabilizer (`src/Stabilizer.*`) follows Google's research on stable live
   translation; see `docs/stabilizer.md` and the end-to-end test's erasure numbers before
   changing it.

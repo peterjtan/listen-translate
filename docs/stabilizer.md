@@ -67,6 +67,15 @@ tentative.
 
 ### 1. Locking: words become certain when guesses agree
 
+This step is known as **local agreement**. The rule fits in one sentence:
+
+> The locked words are the longest start that the last 2 guesses have in common.
+
+The engine changes its mind mostly about the newest words, because it has heard only part of them.
+Words that come out the same in two guesses in a row are more likely to stay. So a word
+is locked once two guesses in a row agree on it **and on every word before it**. A word that two
+guesses agree on after a word they disagree on stays tentative.
+
 | Guess from the engine | On screen |
 |---|---|
 | `We are gong.` | *We are gong* |
@@ -86,6 +95,18 @@ agree on it:
 | `the cat sat on` | **the cat sat** *on* | |
 | `the hat sat on` | **the cat sat** *on* | Only one guess says "hat": ignored. |
 | `the hat sat on a` | **the hat sat on** *a* | Two in a row: corrected. |
+
+How ours differs from the usual local agreement (as in
+[SimulStreaming](https://github.com/ufal/SimulStreaming) and Whisper-Streaming):
+
+| | Usual version | Ours | Why |
+|---|---|---|---|
+| Words not agreed on yet | Hidden | Shown dimmed | Captions should appear within about 200 ms. |
+| Locked words | Never change | Change when 2 guesses in a row agree on a correction | Otherwise a misheard word would stay until the end of the line. |
+| Comparing words | Exact text | Ignores capitals and punctuation | The engine changes those often, and they matter little. |
+| After locking | Locked text is fed back to the engine | Not possible | Moonshine can't be told how a line starts. |
+
+The translation uses a similar idea, see the end of [Background](#background).
 
 ### 2. Keeping what is on screen
 
@@ -252,11 +273,16 @@ The last row is the price: holding back words after a sentence end delays them b
 
 ## Background
 
-Locking is known as *local agreement*. Holding back the last words (*mask-k*) and keeping what is on
+Locking is known as *local agreement*. It was introduced by Danni Liu, Gerasimos Spanakis and Jan
+Niehues in
+[Low-Latency Sequence-to-Sequence Speech Recognition and Translation by Partial Hypothesis Selection](https://arxiv.org/abs/2005.11185)
+(Interspeech 2020), which compares the outputs of two consecutive audio chunks and keeps the start
+they agree on. Holding back the last words (*mask-k*) and keeping what is on
 screen (*biasing*) come from Google's work on live translation:
 [Stabilizing Live Speech Translation in Google Translate](https://research.google/blog/stabilizing-live-speech-translation-in-google-translate/)
 and "Re-translation versus Streaming for Simultaneous Translation" (Arivazhagan et al., 2020).
 
 The translation has its own protection against flicker, in `src/translate/TranslationWorker.*`: the
-start of a translated line stays as it was first shown, unless the caption itself was corrected, the
+start of a translated line stays as it was first shown (like local agreement, but the first
+complete answer wins instead of 2 that agree, which would add one request of delay), unless the caption itself was corrected, the
 model insists on a change, or the line is finished.
