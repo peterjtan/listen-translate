@@ -127,6 +127,18 @@ if(WIN32)
     # Release builds are GUI apps without a console window, still starting at main().
     set_target_properties(listen-translate PROPERTIES WIN32_EXECUTABLE $<CONFIG:Release>)
     target_link_options(listen-translate PRIVATE $<$<CONFIG:Release>:/ENTRY:mainCRTStartup>)
+elseif(APPLE)
+    # An app bundle (listen-translate.app): starts without a Terminal window, and macOS asks for
+    # the system-audio permission for this app (not for Terminal). The executable, the
+    # libraries copied next to it, and the data folder are in listen-translate.app/Contents/MacOS/.
+    set_target_properties(listen-translate PROPERTIES
+        MACOSX_BUNDLE TRUE
+        MACOSX_BUNDLE_INFO_PLIST ${PROJECT_SOURCE_DIR}/cmake/Info.plist
+        MACOSX_BUNDLE_BUNDLE_NAME listen-translate
+        MACOSX_BUNDLE_GUI_IDENTIFIER io.github.peterjtan.listen-translate
+        MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
+        MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
+    )
 endif()
 
 # Copies the shared libraries an executable needs (Slint, and ONNX Runtime on Windows/Linux)

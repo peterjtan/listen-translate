@@ -30,8 +30,14 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 
 # 3. Run.
-./build/listen-translate
+open build/listen-translate.app        # macOS (or double-click it in Finder)
+./build/listen-translate               # Windows and Linux
 ```
+
+On macOS the build makes an app bundle, `listen-translate.app`, so the app starts without a
+Terminal window and macOS asks for the system-audio permission for listen-translate itself.
+(Started from Terminal instead, as `./build/listen-translate.app/Contents/MacOS/listen-translate`,
+the permission goes to Terminal.)
 
 What the configure arguments mean (CMake has no long names for these four options):
 
@@ -54,7 +60,8 @@ permission to record system audio.
 ### Where files are kept
 
 The app is portable: everything it writes goes into a `data` folder next to the executable
-(`build/data/` when run from the build folder), never into your user profile:
+(`build/data/` when run from the build folder; on macOS inside the app bundle,
+`listen-translate.app/Contents/MacOS/data/`), never into your user profile:
 
 | Path | Contents |
 |---|---|
@@ -69,7 +76,7 @@ writable.
 
 | Command | Removes |
 |---|---|
-| `rm -rf build` | Everything in the build folder, including `build/data` (settings, downloaded models); run step 1 again afterwards. |
+| `rm -rf build` | Everything in the build folder, including the data folder (settings, downloaded models); run step 1 again afterwards. |
 | `rm -rf cmake-cache` | The downloaded-dependency cache (like `~/.m2`), including CPM itself; the next configure downloads everything again. |
 
 Hover over the caption window to show its buttons in the top-right corner: settings (gear),
@@ -233,7 +240,7 @@ All fetched automatically by CMake (versions at the top of `CMakeLists.txt`, dow
 | liboai (maintained fork) | OpenAI Responses API: sends the request JSON as is and parses the stream |
 | nlohmann/json | JSON settings and HTTP bodies |
 | magic_enum | Enum ↔ string |
-| spdlog | Logging (`SPDLOG_LEVEL=debug ./build/listen-translate` for more detail) |
+| spdlog | Logging (set `SPDLOG_LEVEL=debug` for more detail, e.g. `SPDLOG_LEVEL=debug ./build/listen-translate`) |
 | utfcpp | Splitting UTF-8 text into characters |
 | GoogleTest | Tests |
 
@@ -247,6 +254,9 @@ stay hidden.
 The `build/` folder contains everything needed next to the executable (the `data` folder is
 created on first run; leave it out to ship without settings or models):
 
-- **macOS:** `listen-translate` + `libslint_cpp.dylib`
+- **macOS:** `listen-translate.app` (it holds the executable, `libslint_cpp.dylib` and the
+  `data` folder; to ship without settings or models, delete `Contents/MacOS/data` first).
+  Replacing the app also replaces its settings and models. To open on other Macs without a
+  Gatekeeper warning it would have to be signed and notarized (not set up).
 - **Windows:** `listen-translate.exe` + `slint_cpp.dll` + `onnxruntime.dll`
 - **Linux:** `listen-translate` + `libslint_cpp.so` + `libmoonshine.so` + `libonnxruntime.so.1`

@@ -62,22 +62,25 @@ void App::stopPipeline() {
 }
 
 void App::startWordLookup() {
-    m_wordLookup = std::make_unique<WordLookup>(
-        m_settings.translation,
-        m_settings.asr.language,
-        [=, this](const WordLookup::Result& result) {
-            slint::invoke_from_event_loop([=, this]() {
-                if (result.stop.stop_requested()) {
-                    return; // a newer word was clicked, or the settings changed
-                }
-                if (result.entry.has_value()) {
-                    m_window.showDictionaryEntry(*result.entry);
-                } else {
-                    m_window.showDictionaryMessage(result.problem);
-                }
-            });
-        }
-    );
+    // Results arrive on a background thread: hand them over to the UI thread.
+    auto onResult = [=, this](const WordLookup::Result& result) {
+        slint::invoke_from_event_loop([=, this]() {
+            showLookupResult(result);
+        });
+    };
+    m_wordLookup =
+        std::make_unique<WordLookup>(m_settings.translation, m_settings.asr.language, onResult);
+}
+
+void App::showLookupResult(const WordLookup::Result& result) {
+    if (result.stop.stop_requested()) {
+        return; // a newer word was clicked, or the settings changed
+    }
+    if (result.entry.has_value()) {
+        m_window.showDictionaryEntry(*result.entry);
+    } else {
+        m_window.showDictionaryMessage(result.problem);
+    }
 }
 
 void App::onStatus(int pipelineId, const std::string& message) {

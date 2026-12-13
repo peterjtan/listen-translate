@@ -1,19 +1,23 @@
 #include "DataFolder.h"
 
 #include <stdexcept>
-#include <string>
 
 #if defined(_WIN32)
+#include <string>
 #include <windows.h>
 #elif defined(__APPLE__)
-#include <mach-o/dyld.h>
+#include <CoreFoundation/CoreFoundation.h>
+#include <climits> // PATH_MAX
 #endif
 
 namespace {
 
-// The full path of the running executable, with symbolic links resolved.
-std::filesystem::path executablePath() {
+// Each OS's own way to ask for the running executable's full path. Only the current OS's
+// function is compiled.
+
 #if defined(_WIN32)
+
+std::filesystem::path windowsExecutablePath() {
     std::wstring buffer(MAX_PATH, L'\0');
     while (true) {
         DWORD length =
@@ -23,20 +27,46 @@ std::filesystem::path executablePath() {
         }
         if (length < buffer.size()) {
             buffer.resize(length);
-            return std::filesystem::canonical(buffer);
+            return buffer;
         }
         buffer.resize(buffer.size() * 2); // the path was cut off: try a bigger buffer
     }
+}
+
 #elif defined(__APPLE__)
-    uint32_t size = 0;
-    _NSGetExecutablePath(nullptr, &size); // asks for the required size
-    std::string buffer(size, '\0');
-    if (_NSGetExecutablePath(buffer.data(), &size) != 0) {
+
+// Through the bundle API; inside listen-translate.app this is Contents/MacOS/listen-translate.
+std::filesystem::path macExecutablePath() {
+    CFURLRef url = CFBundleCopyExecutableURL(CFBundleGetMainBundle());
+    if (url == nullptr) {
         throw std::runtime_error("Could not find the executable's location");
     }
-    return std::filesystem::canonical(buffer.c_str());
+    char path[PATH_MAX];
+    bool converted =
+        CFURLGetFileSystemRepresentation(url, true, reinterpret_cast<UInt8*>(path), sizeof(path));
+    CFRelease(url);
+    if (!converted) {
+        throw std::runtime_error("Could not find the executable's location");
+    }
+    return path;
+}
+
 #else
-    return std::filesystem::canonical("/proc/self/exe");
+
+std::filesystem::path linuxExecutablePath() {
+    return "/proc/self/exe"; // a link to the executable, resolved by canonical() below
+}
+
+#endif
+
+// The full path of the running executable, with symbolic links resolved.
+std::filesystem::path executablePath() {
+#if defined(_WIN32)
+    return std::filesystem::canonical(windowsExecutablePath());
+#elif defined(__APPLE__)
+    return std::filesystem::canonical(macExecutablePath());
+#else
+    return std::filesystem::canonical(linuxExecutablePath());
 #endif
 }
 

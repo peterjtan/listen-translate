@@ -58,6 +58,8 @@ class App : public PipelineListener {
     // Creates the word lookup for the current settings. The one it replaces must be gone first
     // if the API key changes.
     void startWordLookup();
+    // Shows a word lookup's result in the dictionary window, unless it's outdated (UI thread).
+    void showLookupResult(const WordLookup::Result& result);
 
     Settings m_settings;
     // Declared after m_settings, which it is created from.
