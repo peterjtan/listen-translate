@@ -1,4 +1,5 @@
 import { CaptionLine } from "caption_line.slint";
+import { CaptionWordView } from "caption_word_view.slint";
 import { Icons } from "../icons/icons.slint";
 import { IconButton } from "icon_button.slint";
 import { ProblemBanner } from "problem_banner.slint";
@@ -9,15 +10,18 @@ export component Overlay inherits Window {
     in property <string> status;
     in property <bool> paused;
     in property <float> bg-opacity: 0.55;
+    in property <color> bg-color: black;
     in property <length> font-size: 26px;
     in property <length> translation-font-size: 22px;
-    // Fonts for the spoken and the translated language, as the operating system recommends
-    // them ("" = Slint's default font).
+    // Fonts for the spoken and the translated language: the one chosen in the settings, or
+    // else the one the operating system recommends for each language ("" = Slint's default).
     in property <string> original-font-family;
     in property <string> translation-font-family;
     in property <length> caption-width: 900px;
     in property <color> text-color: white;
     in property <color> translation-color: #ffd966;
+    // Words with this lookup form are underlined (the word whose dictionary entry is open).
+    in property <string> selected-word;
     in property <bool> show-original: true;
     in property <bool> show-translation: true;
     // Turned off while the settings window is open, so the captions don't cover it.
@@ -32,6 +36,9 @@ export component Overlay inherits Window {
     callback toggle-pause();
     callback quit();
     callback dismiss-problem();
+    // A word was clicked: line and word index in `lines`, and the word's x position in the
+    // window (for placing the dictionary window).
+    callback look-up(int, int, length);
 
     title: "listen-translate";
     no-frame: true;
@@ -41,7 +48,7 @@ export component Overlay inherits Window {
     height: max(content.preferred-height, 64px);
 
     Rectangle {
-        background: #000000.with-alpha(root.bg-opacity);
+        background: root.bg-color.with-alpha(root.bg-opacity);
         border-radius: 14px;
     }
 
@@ -72,36 +79,27 @@ export component Overlay inherits Window {
             text: root.status != "" ? root.status : (root.paused ? "Paused" : "Listening…");
             color: root.text-color.with-alpha(0.6);
             font-size: 16px;
+            font-family: root.original-font-family;
             wrap: word-wrap;
         }
 
-        for line in root.lines: VerticalLayout {
+        for line[line-index] in root.lines: VerticalLayout {
             spacing: 2px;
-            // Two stacked Texts: full text in a dim color, locked prefix painted on top in full
-            // color. With left alignment + greedy word-wrap the prefix glyphs line up exactly.
-            if root.show-original: Rectangle {
-                height: full.preferred-height;
-                // Both start at the top. Slint centers a Text without a "y", which would misplace
-                // the locked prefix whenever it has fewer rows than the full text.
-                full := Text {
-                    y: 0;
-                    width: parent.width;
-                    text: line.stable + line.tentative;
-                    color: line.is-final ? root.text-color : root.text-color.with-alpha(0.65);
-                    font-family: root.original-font-family;
+            // Each word on its own, so it can be clicked; the layout wraps them like text.
+            // Locked words are drawn in full color, the rest dimmed until the line is final.
+            if root.show-original: FlexboxLayout {
+                for word[word-index] in line.words: CaptionWordView {
+                    word: word;
+                    color: word.stable || line.is-final ? root.text-color : root.text-color.with-alpha(0.65);
                     font-size: root.font-size;
-                    font-weight: 600;
-                    wrap: word-wrap;
-                }
-                Text {
-                    y: 0;
-                    width: parent.width;
-                    text: line.stable;
-                    color: root.text-color;
                     font-family: root.original-font-family;
-                    font-size: root.font-size;
-                    font-weight: 600;
-                    wrap: word-wrap;
+                    selected: word.lookup != "" && word.lookup == root.selected-word;
+                    clicked => {
+                        root.look-up(line-index, word-index, self.absolute-position.x);
+                    }
+                    drag-moved(delta-x, delta-y) => {
+                        root.drag-moved(delta-x, delta-y);
+                    }
                 }
             }
             if root.show-translation && line.translation != "": Text {

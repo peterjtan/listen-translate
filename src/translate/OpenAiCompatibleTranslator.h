@@ -9,12 +9,17 @@
 #include <liboai.h>
 #include <nlohmann/json.hpp>
 
+// liboai keeps one API key for the whole program. App sets it on the UI thread while no request
+// is running (at startup, and when the settings change after it has stopped the pipeline and the
+// word lookup, which both have a translator), so requests only ever read it.
+void setOpenAiApiKey(const std::string& apiKey);
+
 class OpenAiCompatibleTranslator : public Translator {
   public:
     // `requestFields` are added to every request (see TranslationSettings::openAiResponsesFields).
+    // The API key must already be set (setOpenAiApiKey).
     OpenAiCompatibleTranslator(
         std::string baseUrl,
-        std::string apiKey,
         std::string model,
         nlohmann::json requestFields
     );

@@ -4,9 +4,13 @@
 // button is released, text boxes when Enter is pressed or they lose focus, and everything else
 // (checkboxes, dropdowns, number boxes) immediately.
 
-import { Button, CheckBox, ComboBox, SpinBox, TabWidget, VerticalBox } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, ScrollView, SpinBox, TabWidget, VerticalBox } from "std-widgets.slint";
 import { UiSettings } from "ui_settings.slint";
 import { Row, SliderSetting, TextSetting } from "setting_rows.slint";
+import { FontChoice, ThemeChoice } from "appearance_choices.slint";
+import { FontOption } from "font_option.slint";
+import { ThemeTile } from "theme_tile.slint";
+import { Icons } from "../icons/icons.slint";
 
 export component SettingsWindow inherits Window {
     // The settings being edited. Changes are reported through `apply`.
@@ -16,6 +20,9 @@ export component SettingsWindow inherits Window {
     in property <[string]> translators;
     // Shows the OpenAI-compatible fields when this provider is selected.
     in property <string> openai-compatible-translator;
+    // The fonts and color presets the Appearance tab offers.
+    in property <[FontChoice]> fonts;
+    in property <[ThemeChoice]> themes;
     // Called with the full settings after every change.
     callback apply(UiSettings);
     callback close-clicked();
@@ -26,83 +33,171 @@ export component SettingsWindow inherits Window {
 
     title: "listen-translate · Settings";
     preferred-width: 600px;
-    preferred-height: 560px;
+    preferred-height: 640px;
+    property <bool> more-colors-open;
 
     VerticalBox {
         TabWidget {
             Tab {
                 title: "Appearance";
-                VerticalBox {
-                    alignment: start;
-                    SliderSetting {
-                        label: "Background opacity";
-                        minimum: 0;
-                        maximum: 1;
-                        display-scale: 100;
-                        unit: "%";
-                        value <=> root.s.opacity;
-                        committed => { root.apply-now(); }
-                    }
-                    SliderSetting {
-                        label: "Caption font size";
-                        minimum: 12;
-                        maximum: 64;
-                        unit: "px";
-                        value <=> root.s.font-size;
-                        committed => { root.apply-now(); }
-                    }
-                    SliderSetting {
-                        label: "Translation font size";
-                        minimum: 12;
-                        maximum: 64;
-                        unit: "px";
-                        value <=> root.s.translation-font-size;
-                        committed => { root.apply-now(); }
-                    }
-                    SliderSetting {
-                        label: "Window width";
-                        minimum: 300;
-                        maximum: 2000;
-                        unit: "px";
-                        value <=> root.s.width;
-                        committed => { root.apply-now(); }
-                    }
-                    Row {
-                        label: "Lines shown";
-                        SpinBox {
-                            minimum: 1;
-                            maximum: 6;
-                            value <=> root.s.max-lines;
-                            edited => { root.apply-now(); }
+                ScrollView {
+                    VerticalBox {
+                        alignment: start;
+
+                        Text {
+                            text: "Text";
+                            font-size: 15px;
+                            font-weight: 700;
                         }
-                    }
-                    Row {
-                        label: "Show";
-                        CheckBox {
-                            text: "Original";
-                            checked <=> root.s.show-original;
-                            toggled => { root.apply-now(); }
+                        SliderSetting {
+                            label: "Caption font size";
+                            minimum: 12;
+                            maximum: 64;
+                            unit: "px";
+                            value <=> root.s.font-size;
+                            committed => { root.apply-now(); }
                         }
-                        CheckBox {
-                            text: "Translation";
-                            checked <=> root.s.show-translation;
-                            toggled => { root.apply-now(); }
+                        SliderSetting {
+                            label: "Translation font size";
+                            minimum: 12;
+                            maximum: 64;
+                            unit: "px";
+                            value <=> root.s.translation-font-size;
+                            committed => { root.apply-now(); }
                         }
-                    }
-                    TextSetting {
-                        label: "Text color (hex)";
-                        value: root.s.text-color;
-                        committed(text) => {
-                            root.s.text-color = text;
-                            root.apply-now();
+                        Row {
+                            label: "Font";
+                            VerticalLayout {
+                                for font in root.fonts: FontOption {
+                                    font: font;
+                                    chosen: root.s.font-family == font.family;
+                                    clicked => {
+                                        root.s.font-family = font.family;
+                                        root.apply-now();
+                                    }
+                                }
+                            }
                         }
-                    }
-                    TextSetting {
-                        label: "Translation color (hex)";
-                        value: root.s.translation-color;
-                        committed(text) => {
-                            root.s.translation-color = text;
-                            root.apply-now();
+
+                        Text {
+                            text: "Colors";
+                            font-size: 15px;
+                            font-weight: 700;
+                        }
+                        FlexboxLayout {
+                            spacing: 8px;
+                            for theme in root.themes: ThemeTile {
+                                width: 96px;
+                                theme: theme;
+                                chosen: root.s.background-color == theme.background-hex && root.s.text-color == theme.text-hex && root.s.translation-color == theme.translation-hex;
+                                clicked => {
+                                    root.s.background-color = theme.background-hex;
+                                    root.s.text-color = theme.text-hex;
+                                    root.s.translation-color = theme.translation-hex;
+                                    root.apply-now();
+                                }
+                            }
+                        }
+                        SliderSetting {
+                            label: "Background opacity";
+                            maximum: 1;
+                            display-scale: 100;
+                            unit: "%";
+                            value <=> root.s.opacity;
+                            committed => { root.apply-now(); }
+                        }
+                        Rectangle {
+                            height: more-colors-row.preferred-height;
+                            more-colors-row := HorizontalLayout {
+                                alignment: start;
+                                spacing: 4px;
+                                Text {
+                                    text: "More colors";
+                                    vertical-alignment: center;
+                                }
+                                Image {
+                                    source: Icons.chevron-down;
+                                    width: 14px;
+                                    height: 14px;
+                                    y: (parent.height - self.height) / 2;
+                                    transform-rotation: root.more-colors-open ? 180deg : 0deg;
+                                    colorize: #888;
+                                }
+                            }
+                            TouchArea {
+                                width: more-colors-row.preferred-width;
+                                x: 0;
+                                mouse-cursor: pointer;
+                                clicked => { root.more-colors-open = !root.more-colors-open; }
+                            }
+                        }
+                        if root.more-colors-open: VerticalLayout {
+                            spacing: 8px;
+                            TextSetting {
+                                label: "Caption color (hex)";
+                                value: root.s.text-color;
+                                committed(text) => {
+                                    root.s.text-color = text;
+                                    root.apply-now();
+                                }
+                            }
+                            TextSetting {
+                                label: "Translation color (hex)";
+                                value: root.s.translation-color;
+                                committed(text) => {
+                                    root.s.translation-color = text;
+                                    root.apply-now();
+                                }
+                            }
+                            TextSetting {
+                                label: "Background color (hex)";
+                                value: root.s.background-color;
+                                committed(text) => {
+                                    root.s.background-color = text;
+                                    root.apply-now();
+                                }
+                            }
+                        }
+
+                        Text {
+                            text: "Layout";
+                            font-size: 15px;
+                            font-weight: 700;
+                        }
+                        SliderSetting {
+                            label: "Window width";
+                            minimum: 300;
+                            maximum: 2000;
+                            unit: "px";
+                            value <=> root.s.width;
+                            committed => { root.apply-now(); }
+                        }
+                        Row {
+                            label: "Lines shown";
+                            SpinBox {
+                                minimum: 1;
+                                maximum: 6;
+                                value <=> root.s.max-lines;
+                                edited => { root.apply-now(); }
+                            }
+                        }
+                        Row {
+                            label: "Show";
+                            CheckBox {
+                                text: "Original";
+                                checked <=> root.s.show-original;
+                                toggled => { root.apply-now(); }
+                            }
+                            CheckBox {
+                                text: "Translation";
+                                checked <=> root.s.show-translation;
+                                toggled => { root.apply-now(); }
+                            }
+                        }
+                        Text {
+                            text: "Click a word in the captions to look it up.";
+                            wrap: word-wrap;
+                            opacity: 0.7;
                         }
                     }
                 }
@@ -272,6 +367,15 @@ export component SettingsWindow inherits Window {
                         }
                     }
                     TextSetting {
+                        label: "Font name";
+                        placeholder: "any installed font";
+                        value: root.s.font-family;
+                        committed(text) => {
+                            root.s.font-family = text;
+                            root.apply-now();
+                        }
+                    }
+                    TextSetting {
                         label: "Model folder";
                         placeholder: "download automatically";
                         value: root.s.model-dir;
@@ -281,7 +385,7 @@ export component SettingsWindow inherits Window {
                         }
                     }
                     Text {
-                        text: "Update interval: how often to check for newly recognized words.\nStability passes: how many guesses in a row must agree before words lock in.\nHeld-back words: how many of the newest, least certain words of a caption wait before appearing.\nTranslation interval: the minimum time between translations of an unfinished line. 0 translates every change (at most 3 requests at once); higher values cost less.\nHigher stability values mean less flicker, but text appears later.";
+                        text: "Update interval: how often to check for newly recognized words.\nStability passes: how many guesses in a row must agree before words lock in.\nHeld-back words: how many of the newest, least certain words of a caption wait before appearing.\nTranslation interval: the minimum time between translations of an unfinished line. 0 translates every change (at most 3 requests at once); higher values cost less.\nHigher stability values mean less flicker, but text appears later.\nFont name: any font installed on this computer, for the captions; empty uses the default.";
                         wrap: word-wrap;
                         opacity: 0.7;
                     }

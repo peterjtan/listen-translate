@@ -6,6 +6,10 @@
 #include <optional>
 #include <stdexcept>
 
+#ifdef _WIN32
+#include <process.h> // _getpid
+#endif
+
 #ifdef __APPLE__
 #include "audio/MacSystemAudioTap.h"
 #endif
@@ -88,6 +92,10 @@ SystemAudioCapture::SystemAudioCapture(const std::string& deviceName) {
     // Choose how and from which device to record, depending on the OS.
 #ifdef _WIN32
     ma_device_config config = ma_device_config_init(ma_device_type_loopback);
+    // Every app except this one, so the pronunciation recordings don't turn into captions.
+    // (Windows 10 2004+; miniaudio ignores it when a specific device is chosen.)
+    config.wasapi.loopbackProcessID = static_cast<ma_uint32>(_getpid());
+    config.wasapi.loopbackProcessExclude = MA_TRUE;
     ma_device_id deviceId{};
     if (requestedDevice.has_value()) {
         deviceId = requestedDevice->id;

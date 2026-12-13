@@ -1,9 +1,11 @@
 #include "ui/AppWindow.h"
 
 #include "audio/SystemAudioCapture.h"
+#include "ui/CaptionWords.h"
 #include "ui/SettingsForm.h"
 #include "ui/SystemFont.h"
 
+#include <algorithm>
 #include <chrono>
 #include <magic_enum/magic_enum.hpp>
 
@@ -13,23 +15,6 @@ namespace {
 
 // How long a problem stays on screen (the details are in the log file).
 constexpr std::chrono::seconds s_problemDisplayTime(5);
-
-// Parses colors written as "#RRGGBB". Returns `fallback` for anything else.
-slint::Color parseHexColor(const std::string& text, slint::Color fallback) {
-    bool looksValid = text.size() == 7 && text[0] == '#';
-    if (!looksValid) {
-        return fallback;
-    }
-    try {
-        unsigned long value = std::stoul(text.substr(1), nullptr, 16);
-        auto red = static_cast<uint8_t>((value >> 16) & 0xFF);
-        auto green = static_cast<uint8_t>((value >> 8) & 0xFF);
-        auto blue = static_cast<uint8_t>(value & 0xFF);
-        return slint::Color::from_rgb_uint8(red, green, blue);
-    } catch (const std::exception&) {
-        return fallback;
-    }
-}
 
 std::shared_ptr<slint::VectorModel<slint::SharedString>> toStringList(
     const std::vector<std::string>& items
@@ -41,6 +26,39 @@ std::shared_ptr<slint::VectorModel<slint::SharedString>> toStringList(
     return list;
 }
 
+// Moves `window` by a distance in logical pixels (as the UI reports mouse movement). The window
+// position is in physical pixels, which differ on high-resolution screens.
+void moveWindowBy(slint::Window& window, float deltaX, float deltaY) {
+    float scale = window.scale_factor();
+    slint::PhysicalPosition position = window.position();
+    position.x += static_cast<int32_t>(deltaX * scale);
+    position.y += static_cast<int32_t>(deltaY * scale);
+    window.set_position(position);
+}
+
+std::string joined(const std::vector<std::string>& items, const std::string& separator) {
+    std::string result;
+    for (const std::string& item : items) {
+        result += (result.empty() ? "" : separator) + item;
+    }
+    return result;
+}
+
+std::shared_ptr<slint::VectorModel<CaptionWord>> toCaptionWords(const DisplayLine& line) {
+    auto words = std::make_shared<slint::VectorModel<CaptionWord>>();
+    for (const CaptionWordPiece& piece : captionWords(line.stable, line.tentative)) {
+        words->push_back(
+            CaptionWord{
+                .text = slint::SharedString(piece.text),
+                .lookup = slint::SharedString(piece.lookup),
+                .space_after = piece.spaceAfter,
+                .stable = piece.stable,
+            }
+        );
+    }
+    return words;
+}
+
 template <typename Enum> std::vector<std::string> enumNames() {
     std::vector<std::string> names;
     for (std::string_view name : magic_enum::enum_names<Enum>()) {
@@ -50,10 +68,6 @@ template <typename Enum> std::vector<std::string> enumNames() {
 }
 
 } // namespace
-
-void runOnUiThread(std::function<void()> task) {
-    slint::invoke_from_event_loop(std::move(task));
-}
 
 AppWindow::AppWindow(const Settings& settings) :
     m_settings(settings),
@@ -75,6 +89,16 @@ void AppWindow::onPauseToggled(std::function<void()> handler) {
 
 void AppWindow::onSettingsEdited(std::function<void(const Settings&)> handler) {
     m_settingsEditedHandler = std::move(handler);
+}
+
+void AppWindow::onWordClicked(std::function<void(const std::string& word)> handler) {
+    m_wordClickedHandler = std::move(handler);
+}
+
+void AppWindow::onRecordingPlayed(
+    std::function<void(const std::vector<uint8_t>& recording)> handler
+) {
+    m_recordingPlayedHandler = std::move(handler);
 }
 
 void AppWindow::applySettings(const Settings& settings) {
@@ -124,22 +148,28 @@ void AppWindow::showCaptions() {
     // so the UI redraws as little as possible.
     while (m_captionRows->row_count() > lines.size()) {
         m_captionRows->erase(0);
+        m_shownLines.erase(m_shownLines.begin());
     }
     while (m_captionRows->row_count() < lines.size()) {
         m_captionRows->push_back(CaptionLine{});
+        m_shownLines.push_back(DisplayLine{});
     }
 
     for (size_t index = 0; index < lines.size(); index++) {
-        CaptionLine row;
-        row.stable = slint::SharedString(lines[index].stable);
-        row.tentative = slint::SharedString(lines[index].tentative);
-        row.translation = slint::SharedString(lines[index].translation);
-        row.is_final = lines[index].isFinal;
-
-        bool unchanged = m_captionRows->row_data(index) == row;
-        if (!unchanged) {
-            m_captionRows->set_row_data(index, row);
+        const DisplayLine& line = lines[index];
+        if (m_shownLines[index] == line) {
+            continue;
         }
+        bool wordsChanged = m_shownLines[index].stable != line.stable ||
+                            m_shownLines[index].tentative != line.tentative;
+        CaptionLine row = m_captionRows->row_data(index).value_or(CaptionLine{});
+        if (wordsChanged || row.words == nullptr) {
+            row.words = toCaptionWords(line);
+        }
+        row.translation = slint::SharedString(line.translation);
+        row.is_final = line.isFinal;
+        m_captionRows->set_row_data(index, row);
+        m_shownLines[index] = line;
     }
 }
 
@@ -169,7 +199,10 @@ void AppWindow::dismissProblem() {
 
 void AppWindow::connectOverlayCallbacks() {
     m_overlay->on_drag_moved([&](float deltaX, float deltaY) {
-        moveWindowBy(deltaX, deltaY);
+        moveWindowBy(m_overlay->window(), deltaX, deltaY);
+    });
+    m_overlay->on_look_up([&](int lineIndex, int wordIndex, float wordX) {
+        lookUpWord(lineIndex, wordIndex, wordX);
     });
     m_overlay->on_open_settings([&]() {
         openSettingsWindow();
@@ -187,17 +220,6 @@ void AppWindow::connectOverlayCallbacks() {
     });
 }
 
-void AppWindow::moveWindowBy(float deltaX, float deltaY) {
-    // The UI reports the movement in logical pixels; the window position is in physical pixels
-    // (they differ on high-resolution screens).
-    slint::Window& window = m_overlay->window();
-    float scale = window.scale_factor();
-    slint::PhysicalPosition position = window.position();
-    position.x += static_cast<int32_t>(deltaX * scale);
-    position.y += static_cast<int32_t>(deltaY * scale);
-    window.set_position(position);
-}
-
 void AppWindow::applyAppearance() {
     const OverlaySettings& appearance = m_settings.overlay;
     slint::Color white = slint::Color::from_rgb_uint8(255, 255, 255);
@@ -211,10 +233,16 @@ void AppWindow::applyAppearance() {
     m_overlay->set_show_translation(appearance.showTranslation);
     m_overlay->set_text_color(parseHexColor(appearance.textColor, white));
     m_overlay->set_translation_color(parseHexColor(appearance.translationColor, softYellow));
+    m_overlay->set_bg_color(parseHexColor(appearance.backgroundColor, slint::Color{}));
 
-    // The operating system's font for each language (see SystemFont.h).
-    std::string originalFont = systemFontFor(m_settings.asr.language);
-    std::string translationFont = systemFontFor(m_settings.translation.targetLanguage);
+    // The font chosen in the settings, or else the operating system's font for each language
+    // (see SystemFont.h).
+    std::string originalFont = appearance.fontFamily;
+    std::string translationFont = appearance.fontFamily;
+    if (appearance.fontFamily.empty()) {
+        originalFont = systemFontFor(m_settings.asr.language);
+        translationFont = systemFontFor(m_settings.translation.targetLanguage);
+    }
     m_overlay->set_original_font_family(slint::SharedString(originalFont));
     m_overlay->set_translation_font_family(slint::SharedString(translationFont));
 }
@@ -239,6 +267,8 @@ void AppWindow::openSettingsWindow() {
     window->set_models(toStringList(enumNames<MoonshineModel>()));
     window->set_translators(toStringList(translatorChoices()));
     window->set_openai_compatible_translator(slint::SharedString(openAiCompatibleChoice()));
+    window->set_fonts(std::make_shared<slint::VectorModel<FontChoice>>(fontChoices()));
+    window->set_themes(std::make_shared<slint::VectorModel<ThemeChoice>>(themeChoices()));
     window->set_s(settingsToForm(m_settings));
 
     window->on_apply([&](const UiSettings& form) {
@@ -272,6 +302,141 @@ void AppWindow::onSettingsFormChanged(const UiSettings& form) {
     if (edited != m_settings && m_settingsEditedHandler) {
         m_settingsEditedHandler(edited); // App applies them, which calls applySettings()
     }
+}
+
+// ----- Dictionary window -----
+
+void AppWindow::lookUpWord(int lineIndex, int wordIndex, float wordX) {
+    if (lineIndex < 0 || static_cast<size_t>(lineIndex) >= m_shownLines.size()) {
+        return;
+    }
+    const DisplayLine& line = m_shownLines[lineIndex];
+    std::vector<CaptionWordPiece> words = captionWords(line.stable, line.tentative);
+    if (wordIndex < 0 || static_cast<size_t>(wordIndex) >= words.size()) {
+        return;
+    }
+    const std::string& word = words[wordIndex].lookup;
+    if (word.empty()) {
+        return;
+    }
+
+    openDictionaryWindow(word, wordX);
+    if (m_wordClickedHandler) {
+        m_wordClickedHandler(word);
+    }
+}
+
+void AppWindow::openDictionaryWindow(const std::string& word, float wordX) {
+    if (!m_dictionaryWindow.has_value()) {
+        m_dictionaryWindow = DictionaryWindow::create();
+        slint::ComponentHandle<DictionaryWindow>& window = *m_dictionaryWindow;
+        window->on_close_clicked([&]() {
+            closeDictionaryWindow();
+        });
+        window->on_drag_moved([&](float deltaX, float deltaY) {
+            moveWindowBy((*m_dictionaryWindow)->window(), deltaX, deltaY);
+        });
+        window->on_play([&](int index) {
+            const std::vector<Pronunciation>& pronunciations = m_dictionaryEntry.pronunciations;
+            if (index >= 0 && static_cast<size_t>(index) < pronunciations.size() &&
+                m_recordingPlayedHandler) {
+                m_recordingPlayedHandler(pronunciations[index].recording);
+            }
+        });
+    }
+
+    m_clickedWordX = wordX;
+    m_dictionaryEntry = DictionaryEntry{.word = word};
+    m_overlay->set_selected_word(slint::SharedString(word));
+    showDictionaryMessage("Looking up…");
+    (*m_dictionaryWindow)->show();
+}
+
+void AppWindow::closeDictionaryWindow() {
+    if (m_dictionaryWindow.has_value()) {
+        (*m_dictionaryWindow)->hide();
+    }
+    m_overlay->set_selected_word("");
+}
+
+void AppWindow::showDictionaryEntry(const DictionaryEntry& entry) {
+    if (!m_dictionaryWindow.has_value()) {
+        return;
+    }
+    m_dictionaryEntry = entry;
+    slint::ComponentHandle<DictionaryWindow>& window = *m_dictionaryWindow;
+
+    auto pronunciations = std::make_shared<slint::VectorModel<DictionaryPronunciation>>();
+    for (const Pronunciation& pronunciation : entry.pronunciations) {
+        pronunciations->push_back(
+            DictionaryPronunciation{
+                .accent = slint::SharedString(pronunciation.accent),
+                .ipa = slint::SharedString(pronunciation.ipa),
+                .has_recording = !pronunciation.recording.empty(),
+            }
+        );
+    }
+    auto senses = std::make_shared<slint::VectorModel<DictionarySense>>();
+    for (const Sense& sense : entry.senses) {
+        auto definitions = std::make_shared<slint::VectorModel<DictionaryDefinition>>();
+        for (const Definition& definition : sense.definitions) {
+            definitions->push_back(
+                DictionaryDefinition{
+                    .text = slint::SharedString(definition.definition),
+                    .example = slint::SharedString(definition.example),
+                    .synonyms = slint::SharedString(joined(definition.synonyms, ", ")),
+                }
+            );
+        }
+        senses->push_back(
+            DictionarySense{
+                .part_of_speech = slint::SharedString(sense.partOfSpeech),
+                .definitions = definitions,
+            }
+        );
+    }
+
+    window->set_word(slint::SharedString(entry.word));
+    window->set_pronunciations(pronunciations);
+    window->set_translation(slint::SharedString(entry.translation));
+    window->set_senses(senses);
+    window->set_message("");
+    placeDictionaryWindow();
+}
+
+void AppWindow::showDictionaryMessage(const std::string& message) {
+    if (!m_dictionaryWindow.has_value()) {
+        return;
+    }
+    slint::ComponentHandle<DictionaryWindow>& window = *m_dictionaryWindow;
+    window->set_word(slint::SharedString(m_dictionaryEntry.word));
+    window->set_pronunciations(std::make_shared<slint::VectorModel<DictionaryPronunciation>>());
+    window->set_translation("");
+    window->set_senses(std::make_shared<slint::VectorModel<DictionarySense>>());
+    window->set_message(slint::SharedString(message));
+    placeDictionaryWindow();
+}
+
+void AppWindow::placeDictionaryWindow() {
+    slint::ComponentHandle<DictionaryWindow>& dictionary = *m_dictionaryWindow;
+    slint::Window& captions = m_overlay->window();
+    float scale = captions.scale_factor();
+    constexpr float gap = 8;
+
+    slint::PhysicalPosition captionsAt = captions.position();
+    slint::PhysicalSize captionsSize = captions.size();
+    auto width = static_cast<int32_t>(dictionary->get_card_width() * scale);
+    auto height = static_cast<int32_t>(dictionary->get_card_height() * scale);
+
+    // Starts a little left of the word, but stays within the caption window's width.
+    int32_t x = captionsAt.x + static_cast<int32_t>((m_clickedWordX - 24) * scale);
+    x = std::min(x, captionsAt.x + static_cast<int32_t>(captionsSize.width) - width);
+    x = std::max(x, captionsAt.x);
+
+    // The screen size isn't known; "above" fits whenever the captions aren't at the very top.
+    int32_t above = captionsAt.y - height - static_cast<int32_t>(gap * scale);
+    int32_t below = captionsAt.y + static_cast<int32_t>(captionsSize.height + gap * scale);
+    dictionary->window().set_position(slint::PhysicalPosition({x, above >= 0 ? above : below}));
 }
 
 } // namespace ui

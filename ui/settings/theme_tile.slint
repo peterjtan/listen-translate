@@ -1,0 +1,48 @@
+import { ThemeChoice } from "appearance_choices.slint";
+import { Icons } from "../icons/icons.slint";
+
+// A color preset: "Aa" in the caption and translation colors on the background color. The
+// chosen one shows a check mark.
+export component ThemeTile inherits Rectangle {
+    in property <ThemeChoice> theme;
+    in property <bool> chosen;
+    callback clicked();
+
+    height: 44px;
+    border-radius: 6px;
+    background: root.theme.background;
+    border-width: root.chosen ? 2px : 1px;
+    border-color: root.chosen ? #3b82f6 : #8888;
+
+    HorizontalLayout {
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: "A";
+            color: root.theme.text;
+            font-size: 18px;
+            vertical-alignment: center;
+        }
+        Text {
+            text: "a";
+            color: root.theme.translation;
+            font-size: 18px;
+            vertical-alignment: center;
+        }
+    }
+    if root.chosen: Image {
+        x: parent.width - self.width - 4px;
+        y: 4px;
+        width: 14px;
+        height: 14px;
+        source: Icons.check;
+        colorize: root.theme.text;
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}

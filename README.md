@@ -73,9 +73,25 @@ writable.
 | `rm -rf cmake-cache` | The downloaded-dependency cache (like `~/.m2`), including CPM itself; the next configure downloads everything again. |
 
 Hover over the caption window to show its buttons in the top-right corner: settings (gear),
-pause/resume, and quit (turns red). Hovering a button shows its name. Drag anywhere to move the
+pause/resume (pausing stops listening and clears the captions; resuming reloads the speech
+model, about 2 s), and quit (turns red). Hovering a button shows its name. Drag anywhere to move the
 window. While the settings window is open, the caption window stops floating above other windows
 so it doesn't cover the settings.
+
+**Click a word in the captions** to look it up: a dictionary card opens next to the captions
+with the word's pronunciation (IPA, US and UK where known), its translation by your translation
+provider (Google or OpenAI Compatible), and its definitions, examples and synonyms by part of
+speech. Speaker buttons say the word in a US or UK voice (in the spoken language for other
+languages), with Google Translate's voice. The captions keep running while it plays: on macOS
+and Windows the capture leaves out the app's own sound (on Linux, and on Windows with a
+specific audio source chosen, the word may show up as a caption). Close the card with × or
+Escape; drag its header to move it. Definitions exist only for English (from the free
+[Free Dictionary API](https://dictionaryapi.dev), no key needed); for other spoken languages
+the card shows the translation and the spoken word.
+
+The **Appearance** tab sets the caption font (Default, Serif, Monospace, Casual: fonts that come
+with each OS; Linux has no Casual), the text sizes, and the colors: pick a preset, or open
+**More colors** for hex values. Any installed font can be entered on the **Expert** tab.
 
 Settings take effect immediately; there is no Save button. Sliders apply when you let go (or
 type a number and press Enter), text boxes when you press Enter or click elsewhere, and
@@ -137,11 +153,14 @@ TEST_SECONDS=180 QUIET=1` (`QUIET` hides the caption-by-caption output).
 | `src/audio/SystemAudioCapture.*` | System-audio capture with miniaudio, delivered as 16 kHz mono |
 | `src/audio/MacSystemAudioTap.*` | macOS only: exposes system audio as an input device miniaudio can record |
 | `src/asr/` | Speech recognition interface, Moonshine implementation, model download |
-| `src/ui/` | C++ side of the UI, namespace `ui` (like the classes generated from the `.slint` files): `AppWindow` (drives both windows; tells `App` about user actions through handlers it registers), `CaptionBoard` (the caption lines on screen), `SettingsForm` (settings ↔ settings window) |
+| `src/ui/` | C++ side of the UI, namespace `ui` (like the classes generated from the `.slint` files): `AppWindow` (drives the windows; tells `App` about user actions through handlers it registers), `CaptionBoard` (the caption lines on screen), `CaptionWords` (splits a line into clickable words), `SettingsForm` (settings ↔ settings window, font and color presets) |
 | `src/translate/` | Translation interface, Google and OpenAI Compatible (Responses API, through liboai) backends, worker thread |
+| `src/dictionary/` | Word lookup: `WordLookup` (background thread: entry, translation, recordings), `DictionaryServices` (dictionaryapi.dev entries and Google Translate's speech), `DictionaryEntry` (what the card shows) |
+| `src/audio/SoundPlayer.*` | Plays a spoken word (MP3) with miniaudio |
 | `ui/listen_translate_ui.slint` | UI entry point: re-exports the windows and structs C++ uses; compiled (with everything it imports) to `listen_translate_ui.h` at build time |
-| `ui/overlay/` | Caption window (`overlay.slint`) and its parts: icon buttons, problem banner, caption line struct |
-| `ui/settings/` | Settings window (`settings_window.slint`), its row components and the settings struct |
+| `ui/overlay/` | Caption window (`overlay.slint`) and its parts: clickable words, icon buttons, problem banner, caption line structs |
+| `ui/dictionary/` | Dictionary window (`dictionary_window.slint`), pronunciation buttons, entry structs |
+| `ui/settings/` | Settings window (`settings_window.slint`), its row components, font and theme pickers, and the settings struct |
 | `ui/icons/` | SVG icons, loaded by name through the `Icons` global (`icons.slint`) and built into the executable |
 | `tests/` | GoogleTest unit tests and the end-to-end model test |
 | `CMakeLists.txt` | Build settings, dependency versions, and the app targets |
@@ -164,8 +183,12 @@ no shared objects to lock:
   it to the recognizer and reports captions.
 - **Translation threads** (`TranslationWorker`): do the HTTP calls, up to 3 at once so new text never waits for an older request. With `SPDLOG_LEVEL=debug`, the log shows how long each translation took and how much of that was the model.
 
+- **Word lookups** (`WordLookup`): each clicked word is looked up with `std::async` (dictionary
+  entry, translation, spoken word), so a click never waits; a lookup stops early once a newer
+  word is clicked.
+
 Results reach the UI through `PipelineListener`; `App` hands them to the UI thread with
-`ui::runOnUiThread` and passes them on to `ui::AppWindow`.
+`slint::invoke_from_event_loop` and passes them on to `ui::AppWindow`.
 
 ### Audio
 
@@ -188,8 +211,10 @@ Implement `SpeechRecognizer` (or `Translator`) in a new class, then add a `case`
 
 - Classes `PascalCase`, functions and variables `camelCase`.
 - Private member variables `m_name`, static variables `s_name`.
-- Lambdas capture with `[&]`. A lambda that runs later (e.g. passed to `ui::runOnUiThread`)
-  copies the local values it uses, `[&, value]`, since the locals are gone by the time it runs.
+- Lambdas capture with `[&]`. A lambda that runs later (e.g. passed to
+  `slint::invoke_from_event_loop`) captures `[=, this]` instead: it copies the local values it
+  uses, since they are gone by the time it runs. (`this` is written out: C++20 deprecates
+  capturing it through `[=]` alone.)
 - Formatting is enforced by `.clang-format` (format-on-save in VS Code/CLion, or
   `clang-format -i src/**/*.cpp src/**/*.h tests/*.cpp`): one argument per line when a call
   doesn't fit, no one-line functions or `if`s, braces always.
@@ -204,13 +229,18 @@ All fetched automatically by CMake (versions at the top of `CMakeLists.txt`, dow
 | Moonshine 0.1.6 | On-device streaming speech recognition (prebuilt; built from source on Windows ARM64) |
 | ONNX Runtime 1.23.2 | Runs Moonshine's models (bundled with Moonshine; on Windows ARM64 Microsoft's build) |
 | miniaudio | Audio capture, conversion to 16 kHz mono, ring buffer; WAV reading in tests |
-| cpr (libcurl) | HTTP for Google Translate and model downloads |
+| cpr (libcurl) | HTTP for Google Translate, model downloads and the dictionary |
 | liboai (maintained fork) | OpenAI Responses API: sends the request JSON as is and parses the stream |
 | nlohmann/json | JSON settings and HTTP bodies |
 | magic_enum | Enum ↔ string |
 | spdlog | Logging (`SPDLOG_LEVEL=debug ./build/listen-translate` for more detail) |
 | utfcpp | Splitting UTF-8 text into characters |
 | GoogleTest | Tests |
+
+Besides the translation provider, the word lookup uses dictionaryapi.dev (entries) and Google
+Translate's speech link (the spoken word, as MP3); both are free and need no key. The speech link
+is not an official Google API and may stop working without notice; the speaker buttons then
+stay hidden.
 
 ## Shipping
 

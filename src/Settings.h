@@ -22,6 +22,9 @@ struct OverlaySettings {
     bool showTranslation = true;
     std::string textColor = "#FFFFFF";
     std::string translationColor = "#FFD966";
+    std::string backgroundColor = "#000000";
+    // Font family name for the captions, as installed on the system. Empty = the UI's default.
+    std::string fontFamily;
 
     bool operator==(const OverlaySettings& other) const = default;
 };
@@ -157,7 +160,9 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     showOriginal,
     showTranslation,
     textColor,
-    translationColor
+    translationColor,
+    backgroundColor,
+    fontFamily
 )
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(AudioSettings, device)

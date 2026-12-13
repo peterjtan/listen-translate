@@ -3,12 +3,12 @@
 
 #include "audio/MacSystemAudioTap.h"
 
+#include "Problems.h"
+
 #import <CoreAudio/AudioHardwareTapping.h>
 #import <CoreAudio/CATapDescription.h>
 #import <CoreAudio/CoreAudio.h>
 #import <Foundation/Foundation.h>
-#include "Problems.h"
-
 #include <atomic>
 #include <stdexcept>
 #include <unistd.h>
@@ -29,20 +29,48 @@ void throwIfError(OSStatus status, const std::string& whatWeWereDoing) {
     }
 }
 
+// This process, as Core Audio knows it, for leaving its own sound (the dictionary's
+// pronunciation recordings) out of the tap. Measured: available from the first Core Audio call,
+// before the process plays or records anything. Empty if Core Audio can't say.
+NSArray<NSNumber*>* thisProcess() {
+    pid_t pid = getpid();
+    AudioObjectPropertyAddress address = {
+        kAudioHardwarePropertyTranslatePIDToProcessObject,
+        kAudioObjectPropertyScopeGlobal,
+        kAudioObjectPropertyElementMain,
+    };
+    AudioObjectID process = kAudioObjectUnknown;
+    UInt32 size = sizeof(process);
+    OSStatus status = AudioObjectGetPropertyData(
+        kAudioObjectSystemObject,
+        &address,
+        sizeof(pid),
+        &pid,
+        &size,
+        &process
+    );
+    if (status != noErr || process == kAudioObjectUnknown) {
+        return @[];
+    }
+    return @[ @(process) ];
+}
+
 } // namespace
 
 MacSystemAudioTap::MacSystemAudioTap(const std::string& outputDeviceUid) {
-    // 1. A "tap" copies the audio that apps play (they still play it normally).
+    // 1. A "tap" copies the audio that apps play (they still play it normally). Every app
+    //    except this one, so the pronunciation recordings don't turn into captions.
     CATapDescription* description = nil;
     if (outputDeviceUid.empty()) {
-        // Everything any app plays, mixed to stereo.
-        description = [[CATapDescription alloc] initStereoGlobalTapButExcludeProcesses:@[]];
+        // Everything the other apps play, mixed to stereo.
+        description =
+            [[CATapDescription alloc] initStereoGlobalTapButExcludeProcesses:thisProcess()];
     } else {
         NSString* deviceUid = [NSString stringWithUTF8String:outputDeviceUid.c_str()];
-        description = [[CATapDescription alloc] initWithProcesses:@[]
+        description = [[CATapDescription alloc] initWithProcesses:thisProcess()
                                                      andDeviceUID:deviceUid
                                                        withStream:0];
-        description.exclusive = YES; // with an empty process list this means "all processes"
+        description.exclusive = YES; // the process list says whom to leave out, not whom to tap
     }
     description.name = @"listen-translate";
     description.privateTap = YES;

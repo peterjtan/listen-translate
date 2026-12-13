@@ -32,9 +32,6 @@ class Pipeline {
     Pipeline(const Pipeline&) = delete;
     Pipeline& operator=(const Pipeline&) = delete;
 
-    // While paused, captured audio is thrown away.
-    void setPaused(bool paused);
-
   private:
     // The pipeline thread's main function.
     void run();
@@ -52,8 +49,7 @@ class Pipeline {
     // Only used by the pipeline thread: true while the recognizer keeps failing.
     bool m_recognizerFailing = false;
 
-    // Flags set by the UI thread and read by the other threads.
-    std::atomic<bool> m_paused = false;
+    // Set by the UI thread to stop the other threads.
     std::atomic<bool> m_stopRequested = false;
 
     // Declared last so everything above exists before the thread starts.

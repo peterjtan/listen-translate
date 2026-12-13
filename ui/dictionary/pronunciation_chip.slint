@@ -1,0 +1,49 @@
+import { DictionaryPronunciation } from "dictionary_types.slint";
+import { Icons } from "../icons/icons.slint";
+
+// "US /ˈwɔtər/ 🔊": an accent's pronunciation; clicking plays its recording, if there is one.
+export component PronunciationChip inherits Rectangle {
+    in property <DictionaryPronunciation> pronunciation;
+    callback play();
+
+    background: touch.has-hover && root.pronunciation.has-recording ? #3a3a46 : #2a2a33;
+    border-radius: 6px;
+    height: row.preferred-height;
+    width: row.preferred-width;
+
+    row := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        spacing: 6px;
+        if root.pronunciation.accent != "": Text {
+            text: root.pronunciation.accent;
+            color: #9a9aa8;
+            font-size: 12px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        if root.pronunciation.ipa != "": Text {
+            text: root.pronunciation.ipa;
+            color: #e6e6ee;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+        if root.pronunciation.has-recording: Image {
+            source: Icons.speaker;
+            width: 16px;
+            height: 16px;
+            colorize: #c3b1ff;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: root.pronunciation.has-recording ? pointer : default;
+        clicked => {
+            if (root.pronunciation.has-recording) {
+                root.play();
+            }
+        }
+    }
+}

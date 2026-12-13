@@ -1,0 +1,43 @@
+import { FontChoice } from "appearance_choices.slint";
+
+// A radio-button row naming a font, written in that font.
+export component FontOption inherits Rectangle {
+    in property <FontChoice> font;
+    in property <bool> chosen;
+    callback clicked();
+
+    height: 28px;
+
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: start;
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 18px;
+            height: 18px;
+            border-radius: 9px;
+            border-width: 2px;
+            border-color: root.chosen ? #3b82f6 : #888;
+            Rectangle {
+                visible: root.chosen;
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: #3b82f6;
+            }
+        }
+        Text {
+            text: root.font.label;
+            font-family: root.font.family;
+            font-size: 16px;
+            vertical-alignment: center;
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}

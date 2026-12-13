@@ -20,6 +20,15 @@ std::vector<std::string> translatorChoices();
 // The dropdown name of the OpenAI-compatible provider (the window shows extra fields for it).
 std::string openAiCompatibleChoice();
 
+// Parses colors written as "#RRGGBB". Returns `fallback` for anything else.
+slint::Color parseHexColor(const std::string& text, slint::Color fallback);
+
+// The fonts the Appearance tab offers: the default plus fonts that come with this OS.
+std::vector<FontChoice> fontChoices();
+
+// The color presets the Appearance tab offers (caption, translation and background color).
+std::vector<ThemeChoice> themeChoices();
+
 UiSettings settingsToForm(const Settings& settings);
 
 // Builds new settings from the form. Starts from `current`, so anything the form doesn't show

@@ -1,0 +1,18 @@
+// A dictionary entry as the dictionary window shows it (C++ fills it in from DictionaryEntry).
+
+export struct DictionaryPronunciation {
+    accent: string,       // "US", "UK", or ""
+    ipa: string,
+    has-recording: bool,  // the speaker button plays it
+}
+
+export struct DictionaryDefinition {
+    text: string,
+    example: string,
+    synonyms: string,     // joined with ", "
+}
+
+export struct DictionarySense {
+    part-of-speech: string,
+    definitions: [DictionaryDefinition],
+}

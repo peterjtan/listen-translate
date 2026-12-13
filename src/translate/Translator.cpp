@@ -15,7 +15,6 @@ std::unique_ptr<Translator> createTranslator(const TranslationSettings& settings
     case TranslatorEngine::OpenAiCompatible:
         return std::make_unique<OpenAiCompatibleTranslator>(
             settings.openAiBaseUrl,
-            settings.openAiApiKey,
             settings.openAiModel,
             settings.openAiResponsesFields
         );

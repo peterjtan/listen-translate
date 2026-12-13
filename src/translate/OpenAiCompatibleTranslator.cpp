@@ -110,9 +110,14 @@ void postStreaming(
 
 } // namespace
 
+void setOpenAiApiKey(const std::string& apiKey) {
+    // An empty key can't be set (SetKey fails only then); a placeholder keeps the previous
+    // provider's key from being sent to a server that needs none (such as a local one).
+    std::ignore = liboai::Authorization::Authorizer().SetKey(apiKey.empty() ? "none" : apiKey);
+}
+
 OpenAiCompatibleTranslator::OpenAiCompatibleTranslator(
     std::string baseUrl,
-    std::string apiKey,
     std::string model,
     nlohmann::json requestFields
 ) :
@@ -121,11 +126,7 @@ OpenAiCompatibleTranslator::OpenAiCompatibleTranslator(
     m_requestFields(
         requestFields.is_object() ? std::move(requestFields) : nlohmann::json::object()
     ) {
-    // liboai keeps one API key for the whole program. Only one translator exists at a time (the
-    // pipeline is stopped before a new one starts), and requests only read the key.
-    // An empty key can't be set (SetKey fails only then); a placeholder keeps the previous
-    // provider's key from being sent to a server that needs none (such as a local one).
-    std::ignore = liboai::Authorization::Authorizer().SetKey(apiKey.empty() ? "none" : apiKey);
+    // The API key is set by App (setOpenAiApiKey) while no request is running.
 }
 
 std::string OpenAiCompatibleTranslator::translate(

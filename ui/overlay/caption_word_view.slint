@@ -1,0 +1,64 @@
+import { CaptionWord } from "caption_line.slint";
+
+// One word of a caption. Clicking it looks it up; dragging moves the window, like dragging the
+// background, so the captions don't get in the way of moving it.
+export component CaptionWordView inherits HorizontalLayout {
+    in property <CaptionWord> word;
+    in property <color> color;
+    in property <length> font-size;
+    in property <string> font-family;
+    // Underlined while its dictionary entry is open.
+    in property <bool> selected;
+    callback clicked();
+    callback drag-moved(length, length);
+
+    // A press only becomes a drag once the mouse has moved a few pixels, so a click with a
+    // slightly shaky hand still counts as a click.
+    property <bool> dragging;
+    property <bool> clickable: root.word.lookup != "";
+
+    label := Text {
+        text: root.word.text;
+        color: root.color;
+        font-size: root.font-size;
+        font-family: root.font-family;
+        font-weight: 600;
+
+        Rectangle {
+            visible: root.clickable && (touch.has-hover || root.selected);
+            y: parent.height - 2px;
+            height: 2px;
+            background: root.color.with-alpha(root.selected ? 0.9 : 0.5);
+        }
+
+        touch := TouchArea {
+            mouse-cursor: root.clickable ? pointer : move;
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down) {
+                    root.dragging = false;
+                }
+            }
+            moved => {
+                if (self.pressed) {
+                    if (abs(self.mouse-x - self.pressed-x) > 3px || abs(self.mouse-y - self.pressed-y) > 3px) {
+                        root.dragging = true;
+                    }
+                    if (root.dragging) {
+                        root.drag-moved(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y);
+                    }
+                }
+            }
+            clicked => {
+                if (!root.dragging && root.clickable) {
+                    root.clicked();
+                }
+            }
+        }
+    }
+    if root.word.space-after: Text {
+        text: " ";
+        font-size: root.font-size;
+        font-family: root.font-family;
+        font-weight: 600;
+    }
+}

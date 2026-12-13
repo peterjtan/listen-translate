@@ -11,6 +11,7 @@
 
 #include "Settings.h"
 #include "Stabilizer.h"
+#include "dictionary/DictionaryEntry.h"
 #include "listen_translate_ui.h" // generated from ui/listen_translate_ui.slint
 #include "ui/CaptionBoard.h"
 
@@ -19,12 +20,9 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace ui {
-
-// Runs `task` on the UI thread soon. Safe to call from any thread; this is how data from
-// background threads reaches the windows.
-void runOnUiThread(std::function<void()> task);
 
 class AppWindow {
   public:
@@ -43,6 +41,13 @@ class AppWindow {
     // settings, the changed ones and the rest.
     void onSettingsEdited(std::function<void(const Settings&)> handler);
 
+    // Sets what to do when a word in the captions is clicked: look up `word`. The dictionary
+    // window is already open, saying it's looking the word up.
+    void onWordClicked(std::function<void(const std::string& word)> handler);
+
+    // Sets what to do when a pronunciation's speaker button is clicked: play `recording`.
+    void onRecordingPlayed(std::function<void(const std::vector<uint8_t>& recording)> handler);
+
     // Takes new settings: updates the caption window's look, and the settings window opens
     // with these values next time.
     void applySettings(const Settings& settings);
@@ -57,12 +62,17 @@ class AppWindow {
     // See CaptionBoard::applyTranslation.
     void showTranslation(uint64_t captionId, uint64_t requestNumber, const std::string& text);
 
+    // Fills the dictionary window (if it's still open) with an entry, or with a message such as
+    // why there is none.
+    void showDictionaryEntry(const DictionaryEntry& entry);
+    void showDictionaryMessage(const std::string& message);
+
     // Shows a problem's summary above the captions for a few seconds (see Problems.h).
     void showProblem(bool isError, const std::string& summary);
 
   private:
     void connectOverlayCallbacks();
-    void moveWindowBy(float deltaX, float deltaY);
+    void lookUpWord(int lineIndex, int wordIndex, float wordX);
     void applyAppearance();
     void dismissProblem();
 
@@ -70,11 +80,18 @@ class AppWindow {
     void closeSettingsWindow();
     void onSettingsFormChanged(const UiSettings& form);
 
+    void openDictionaryWindow(const std::string& word, float wordX);
+    void closeDictionaryWindow();
+    // Puts the dictionary window above the captions (below if there's no room), near the word.
+    void placeDictionaryWindow();
+
     // Copies the caption board into the window.
     void showCaptions();
 
     std::function<void()> m_pauseToggledHandler;
     std::function<void(const Settings&)> m_settingsEditedHandler;
+    std::function<void(const std::string&)> m_wordClickedHandler;
+    std::function<void(const std::vector<uint8_t>&)> m_recordingPlayedHandler;
 
     // The settings in effect (the settings window starts from these).
     Settings m_settings;
@@ -85,7 +102,13 @@ class AppWindow {
 
     // The rows the caption window displays, and the lines they come from.
     std::shared_ptr<slint::VectorModel<CaptionLine>> m_captionRows;
+    std::vector<DisplayLine> m_shownLines; // what m_captionRows shows
     CaptionBoard m_captionBoard;
+
+    // Created when a word is first clicked, then reused.
+    std::optional<slint::ComponentHandle<DictionaryWindow>> m_dictionaryWindow;
+    DictionaryEntry m_dictionaryEntry; // the entry it shows (for its recordings)
+    float m_clickedWordX = 0;          // in the caption window, logical pixels
 
     // Hides the problem banner after a few seconds.
     slint::Timer m_problemTimer;

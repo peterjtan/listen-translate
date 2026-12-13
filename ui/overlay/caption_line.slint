@@ -1,7 +1,14 @@
+// One word of a caption line (see CaptionWords.h).
+export struct CaptionWord {
+    text: string,        // as shown, with punctuation
+    lookup: string,      // what clicking it looks up; "" = not clickable (punctuation)
+    space-after: bool,
+    stable: bool,        // locked (won't change)
+}
+
 // One line of the caption window, as C++ fills it in (see CaptionBoard).
 export struct CaptionLine {
-    stable: string,      // locked words (won't change)
-    tentative: string,   // tail that may still be corrected
+    words: [CaptionWord],
     translation: string,
     is-final: bool,      // the engine finished this sentence
 }

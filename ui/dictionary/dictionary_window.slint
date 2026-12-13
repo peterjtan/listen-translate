@@ -1,0 +1,179 @@
+import { ScrollView } from "std-widgets.slint";
+import { DictionaryDefinition, DictionaryPronunciation, DictionarySense } from "dictionary_types.slint";
+import { PronunciationChip } from "pronunciation_chip.slint";
+import { IconButton } from "../overlay/icon_button.slint";
+import { Icons } from "../icons/icons.slint";
+
+// The dictionary card for a word clicked in the captions: pronunciations (US/UK with their
+// recordings), the word in the target language, then definitions by part of speech. Floats above other windows like the captions; drag the header to move it, Escape or
+// the × closes it.
+export component DictionaryWindow inherits Window {
+    in property <string> word;
+    in property <[DictionaryPronunciation]> pronunciations;
+    in property <string> translation; // the word in the target language
+    in property <[DictionarySense]> senses;
+    // "Looking up…", or why there is no entry. Shown instead of the entry when not "".
+    in property <string> message;
+
+    callback play(int);  // index in `pronunciations`
+    callback close-clicked();
+    callback drag-moved(length, length);
+
+    property <length> max-body-height: 420px;
+    property <color> text-color: #e6e6ee;
+    property <color> dim-color: #9a9aa8;
+    property <color> accent-color: #c3b1ff;
+
+    title: "Dictionary";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    // The window's size, for placing it next to the captions (C++ reads these).
+    out property <length> card-width: 380px;
+    out property <length> card-height: header.preferred-height + min(body.preferred-height, root.max-body-height) + 8px;
+    width: root.card-width;
+    height: root.card-height;
+    forward-focus: keys;
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.close-clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    Rectangle {
+        background: #1c1c22f0;
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: #ffffff1a;
+    }
+
+    VerticalLayout {
+        header := Rectangle {
+            height: header-row.preferred-height;
+            drag := TouchArea {
+                mouse-cursor: move;
+                moved => {
+                    if (self.pressed) {
+                        root.drag-moved(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y);
+                    }
+                }
+            }
+            header-row := HorizontalLayout {
+                padding: 12px;
+                padding-left: 16px;
+                padding-bottom: 4px;
+                spacing: 8px;
+                Text {
+                    text: root.word;
+                    color: root.text-color;
+                    font-size: 22px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                IconButton {
+                    icon: Icons.close;
+                    icon-size: 12px;
+                    label: "Close";
+                    clicked => {
+                        root.close-clicked();
+                    }
+                }
+            }
+        }
+
+        ScrollView {
+            height: min(body.preferred-height, root.max-body-height);
+            body := VerticalLayout {
+                padding: 16px;
+                padding-top: 4px;
+                spacing: 12px;
+
+                if root.message != "": Text {
+                    text: root.message;
+                    color: root.dim-color;
+                    font-size: 14px;
+                    wrap: word-wrap;
+                }
+
+                if root.message == "" && root.pronunciations.length > 0: HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    for pronunciation[index] in root.pronunciations: PronunciationChip {
+                        pronunciation: pronunciation;
+                        play => {
+                            root.play(index);
+                        }
+                    }
+                }
+
+                if root.message == "" && root.translation != "": Rectangle {
+                    background: #c3b1ff1f;
+                    border-radius: 6px;
+                    height: meaning.preferred-height + 12px;
+                    meaning := Text {
+                        x: 10px;
+                        y: 6px;
+                        width: parent.width - 20px;
+                        text: root.translation;
+                        color: root.accent-color;
+                        font-size: 16px;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                    }
+                }
+
+                for sense in (root.message == "" ? root.senses : []): VerticalLayout {
+                    spacing: 6px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Rectangle {
+                            background: #3a3450;
+                            border-radius: 4px;
+                            width: part.preferred-width + 12px;
+                            height: part.preferred-height + 4px;
+                            part := Text {
+                                text: sense.part-of-speech;
+                                color: root.accent-color;
+                                font-size: 12px;
+                                font-weight: 600;
+                            }
+                        }
+                    }
+                    for definition[index] in sense.definitions: VerticalLayout {
+                        padding-left: 4px;
+                        spacing: 2px;
+                        Text {
+                            text: (index + 1) + ". " + definition.text;
+                            color: root.text-color;
+                            font-size: 13px;
+                            wrap: word-wrap;
+                        }
+                        VerticalLayout {
+                            padding-left: 14px;
+                            spacing: 2px;
+                            if definition.example != "": Text {
+                                text: "“" + definition.example + "”";
+                                color: root.dim-color;
+                                font-size: 13px;
+                                font-italic: true;
+                                wrap: word-wrap;
+                            }
+                            if definition.synonyms != "": Text {
+                                text: "Similar: " + definition.synonyms;
+                                color: root.dim-color;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

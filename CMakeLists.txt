@@ -68,16 +68,20 @@ add_library(listen_translate_core STATIC
     src/Stabilizer.cpp
     src/Problems.cpp
     src/audio/MiniaudioImplementation.cpp
+    src/audio/SoundPlayer.cpp
     src/audio/SystemAudioCapture.cpp
     src/asr/ModelDownloader.cpp
     src/asr/MoonshineRecognizer.cpp
     src/asr/SpeechRecognizer.cpp
+    src/dictionary/DictionaryServices.cpp
+    src/dictionary/WordLookup.cpp
     src/translate/GoogleTranslator.cpp
     src/translate/OpenAiCompatibleTranslator.cpp
     src/translate/TranslationWorker.cpp
     src/translate/Translator.cpp
     src/ui/AppWindow.cpp
     src/ui/CaptionBoard.cpp
+    src/ui/CaptionWords.cpp
     src/ui/SettingsForm.cpp
     src/ui/SystemFont.cpp
 )

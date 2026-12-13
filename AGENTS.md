@@ -57,7 +57,8 @@ clang-format -i <changed files>                           # style is enforced by
 - **Spelling:** US or Canadian ("behavior", "initialize"), never UK.
 - **Code organization:** one Slint component per `.slint` file; icons are SVG files in
   `ui/icons/`; UI code lives in `src/ui/` in namespace `ui` (`App` owns the logic, `ui::AppWindow`
-  drives the windows). Lambdas capture `[&]`, not `[this]` (see README Conventions).
+  drives the windows). Lambdas capture `[&]`, or `[=, this]` when they run later (see README
+  Conventions).
 - When a decision belongs to the owner (a new dependency, a trade-off between latency, flicker
   and cost), lay out the options with numbers and a recommendation, then ask.
 
@@ -65,6 +66,12 @@ clang-format -i <changed files>                           # style is enforced by
 
 Revisit these only with new measurements. Translation numbers below are from gpt-6-luna into
 zh-CN, replaying 60 s of `tests/assets/two_cities.wav` in real time.
+
+**Web requests**
+- Each service calls cpr (or liboai) directly; there is no shared HTTP wrapper. One was tried
+  and removed: 199 lines to save ~40 across five call sites.
+- Considered and rejected for now: moving web calls to Python (embedded or as a helper
+  process). It would add a runtime per OS for ~300 lines of HTTP code.
 
 **Translation (`src/translate/`)**
 - Uses the **OpenAI Responses API over HTTP** (`POST <base URL>/responses`): time to first text
@@ -81,10 +88,14 @@ zh-CN, replaying 60 s of `tests/assets/two_cities.wav` in real time.
   `netimpl::Session` with liboai's `SseParser`, because `Responses::create_stream` opens a new
   connection per request (about 65 ms more each, up to 150 ms). Google keeps a `cpr::Session` per
   thread for the same reason.
-- liboai details: one API key for the whole process (set in the translator's constructor; safe
-  because `App` stops the old pipeline before starting a new one); stream callbacks run inside
-  libcurl, so no exception may escape them; `ApiRateLimited` (HTTP 429) is not an `ApiError` or
-  `OpenAIException`, so it is caught separately.
+- liboai keeps **one API key for the whole process**, and refuses a per-request
+  `Authorization` header. `App` sets it (`setOpenAiApiKey`) on the UI thread while no request
+  is running: in its constructor, and in `applySettings` after stopping the old pipeline and
+  word lookup, before starting new ones. (It used to be set in the translator's constructor,
+  which runs on the pipeline thread and would race with the word lookup's own translator.)
+  Other liboai details: stream callbacks run inside libcurl, so no exception may escape them;
+  `ApiRateLimited` (HTTP 429) is not an `ApiError` or `OpenAIException`, so it is caught
+  separately.
 - A line still being spoken is sent **without its dimmed words** (only the locked ones; finished
   lines are sent whole). Measured on a real-time replay of `two_cities.wav` (Small model):
   requests 78 → 60, translations shown from words heard wrong 43–49% → 0%, erasure 0.62–0.83 →
@@ -131,7 +142,44 @@ zh-CN, replaying 60 s of `tests/assets/two_cities.wav` in real time.
   (`openAiResponsesFields`, default `{"reasoning": {"effort": "none"}, "store": false}`). They
   can't replace `model`, `instructions`, `input` or `stream`.
 
+**Word lookup (`src/dictionary/`)**
+- Clicking a caption word shows an entry from the **Free Dictionary API** (dictionaryapi.dev,
+  English, Wiktionary data) plus the word translated by the **selected translation provider**,
+  so it works with Google as well as OpenAI Compatible. Measured on 16 words: all found,
+  22–74 ms; 11 with IPA, labeled US/UK only where Wiktionary has a recording.
+  Rejected: asking the OpenAI-compatible model for the whole entry (tried first; it needs that
+  provider, so it didn't work for Google Translate users); Google's Cloud Translation API (no
+  dictionary data; translate.google.com's dictionary is an undocumented endpoint).
+- JSON answers are read by mapping them onto structs (`NLOHMANN_DEFINE_TYPE_..._WITH_DEFAULT`,
+  as in Settings.h), not by walking the JSON by hand.
+- Pronunciation audio: **Google Translate's speech link** (`translate.google.com/translate_tts`
+  with `client=tw-ob`, `tl=` en-US, en-GB or the spoken language, `q=` the word), MP3. **Not an
+  official API**: the internal link translate.google.com uses. Google publishes no terms or limits
+  for it and can block or change it without notice; the owner accepted that risk on 2026-12-12 for
+  full coverage and less code. Measured: all 7 test words in both accents, 65–208 ms; US and UK
+  give different files. Findings on its parameters: without `client` Google redirects to its
+  "unusual traffic" CAPTCHA page (`google.com/sorry`); any `client` value works (`tw-ob`, `gtx`,
+  `t`, `webapp`); no `tk` token is needed; text is limited to 200 characters (201 → HTTP 400).
+  Anything but HTTP 200 means no audio (logged). The official alternative is Google Cloud
+  Text-to-Speech (needs a key with billing). Replaced: Wiktionary recordings from Wikimedia
+  Commons (real voices, but only US 9 / UK 5 of 16 words, and two requests). Also rejected:
+  dictionaryapi.dev's recording links (403/404); opendictionaryapi.com (same data and format as
+  dictionaryapi.dev, unknown operator, returned HTTP 500 DATABASE_ERROR for every word on
+  2026-12-12); sherpa-onnx Kokoro TTS (all words, but ~155 MB of models, 0.4–0.9 s per word on an
+  M4, and an ONNX Runtime version clash with Moonshine: 1.28 vs 1.23).
+- The spoken word plays **without pausing capture**: the capture leaves out the app's own process
+  (macOS: our Core Audio process object in the tap's exclude list, available from the first Core
+  Audio call; Windows: miniaudio's `wasapi.loopbackProcessExclude`, Windows 10 2004+, only for the
+  default device). Linux has no per-app exclusion, so there (and on Windows with a specific
+  device) the word may be captioned; the owner accepted that over keeping the pause code.
+- Caption words are laid out one by one in a Slint `FlexboxLayout` (Slint 1.19, not
+  experimental), each clickable; dragging a word still moves the window.
+
 **Other**
+- **Pause stops the pipeline**; resume starts a new one (reloads the model: ~2.1 s with Small on
+  an M4, measured from the log). Chosen by the owner over keeping it running with audio thrown
+  away: less code, and one way to drop stale results (`App::showFromPipeline`'s pipeline id,
+  bumped by `stopPipeline`). Slint has no way to remove queued `invoke_from_event_loop` tasks.
 - Slint uses the **prebuilt download** (macOS arm64, Linux) or an installed Slint (Windows); the
   configure stops otherwise. No build from source.
 - **Moonshine on Windows ARM64 is built from source** (`cmake/MoonshineWindowsArm64.cmake`),

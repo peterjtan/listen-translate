@@ -55,6 +55,46 @@ TranslatorEngine translatorFromUi(const slint::SharedString& name) {
     return TranslatorEngine::None;
 }
 
+struct FontPreset {
+    const char* label;
+    const char* family; // "" = Slint's default font
+};
+
+// Fonts that come with each OS, so a choice never silently falls back to the default.
+const FontPreset s_fontPresets[] = {
+    {"Default", ""},
+#if defined(__APPLE__)
+    {"Serif", "Georgia"},
+    {"Monospace", "Menlo"},
+    {"Casual", "Chalkboard SE"},
+#elif defined(_WIN32)
+    {"Serif", "Georgia"},
+    {"Monospace", "Consolas"},
+    {"Casual", "Comic Sans MS"},
+#else
+    // DejaVu comes with almost every desktop Linux; no casual font does.
+    {"Serif", "DejaVu Serif"},
+    {"Monospace", "DejaVu Sans Mono"},
+#endif
+};
+
+struct ThemePreset {
+    const char* name;
+    const char* background;
+    const char* text;
+    const char* translation;
+};
+
+// Contrast on a solid background (WCAG): captions 11.6:1 or more, translations 5.6:1 or more.
+const ThemePreset s_themePresets[] = {
+    {"Dark", "#000000", "#FFFFFF", "#FFD966"},
+    {"Light", "#FFFFFF", "#1F1F1F", "#0B57D0"},
+    {"Cream", "#F7F3E6", "#3B3024", "#9A4A00"},
+    {"Green", "#A6F2A6", "#0F2A12", "#0B5E2E"},
+    {"Cyan", "#A6F0FF", "#0B2530", "#005A8C"},
+    {"Yellow", "#FFFF73", "#1F1F00", "#9A3000"},
+};
+
 template <typename Enum> slint::SharedString enumToUi(Enum value) {
     return slint::SharedString(magic_enum::enum_name(value));
 }
@@ -66,6 +106,22 @@ template <typename Enum> Enum enumFromUi(const slint::SharedString& name, Enum f
 
 } // namespace
 
+slint::Color parseHexColor(const std::string& text, slint::Color fallback) {
+    bool looksValid = text.size() == 7 && text[0] == '#';
+    if (!looksValid) {
+        return fallback;
+    }
+    try {
+        unsigned long value = std::stoul(text.substr(1), nullptr, 16);
+        auto red = static_cast<uint8_t>((value >> 16) & 0xFF);
+        auto green = static_cast<uint8_t>((value >> 8) & 0xFF);
+        auto blue = static_cast<uint8_t>(value & 0xFF);
+        return slint::Color::from_rgb_uint8(red, green, blue);
+    } catch (const std::exception&) {
+        return fallback;
+    }
+}
+
 std::vector<std::string> translatorChoices() {
     std::vector<std::string> names;
     for (const TranslatorChoice& choice : s_translatorChoices) {
@@ -76,6 +132,32 @@ std::vector<std::string> translatorChoices() {
 
 std::string openAiCompatibleChoice() {
     return std::string(std::string_view(translatorToUi(TranslatorEngine::OpenAiCompatible)));
+}
+
+std::vector<FontChoice> fontChoices() {
+    std::vector<FontChoice> choices;
+    for (const FontPreset& preset : s_fontPresets) {
+        choices.push_back(FontChoice{.label = preset.label, .family = preset.family});
+    }
+    return choices;
+}
+
+std::vector<ThemeChoice> themeChoices() {
+    std::vector<ThemeChoice> choices;
+    for (const ThemePreset& preset : s_themePresets) {
+        choices.push_back(
+            ThemeChoice{
+                .name = preset.name,
+                .background = parseHexColor(preset.background, {}),
+                .text = parseHexColor(preset.text, {}),
+                .translation = parseHexColor(preset.translation, {}),
+                .background_hex = preset.background,
+                .text_hex = preset.text,
+                .translation_hex = preset.translation,
+            }
+        );
+    }
+    return choices;
 }
 
 UiSettings settingsToForm(const Settings& settings) {
@@ -95,6 +177,8 @@ UiSettings settingsToForm(const Settings& settings) {
     form.show_translation = overlay.showTranslation;
     form.text_color = toUi(overlay.textColor);
     form.translation_color = toUi(overlay.translationColor);
+    form.background_color = toUi(overlay.backgroundColor);
+    form.font_family = toUi(overlay.fontFamily);
 
     // Speech
     form.device =
@@ -134,6 +218,8 @@ Settings formToSettings(const UiSettings& form, const Settings& current) {
     overlay.showTranslation = form.show_translation;
     overlay.textColor = fromUi(form.text_color);
     overlay.translationColor = fromUi(form.translation_color);
+    overlay.backgroundColor = fromUi(form.background_color);
+    overlay.fontFamily = fromUi(form.font_family);
 
     std::string device = fromUi(form.device);
     if (device == s_systemDefaultDevice) {

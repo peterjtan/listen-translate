@@ -42,10 +42,6 @@ Pipeline::~Pipeline() {
     m_thread.join();
 }
 
-void Pipeline::setPaused(bool paused) {
-    m_paused = paused;
-}
-
 void Pipeline::run() {
     try {
         runUntilStopped();
@@ -100,7 +96,7 @@ void Pipeline::runUntilStopped() {
         Clock::time_point tickStarted = Clock::now();
 
         capture->takeSamples(newSamples);
-        if (!m_paused && !newSamples.empty()) {
+        if (!newSamples.empty()) {
             recognizer->addAudio(newSamples);
         }
         pollRecognizer(*recognizer, stabilizer, translationWorker.get());

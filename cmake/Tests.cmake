@@ -13,6 +13,8 @@ include(GoogleTest)
 add_executable(listen_translate_tests
     tests/StabilizerTest.cpp
     tests/CaptionBoardTest.cpp
+    tests/CaptionWordsTest.cpp
+    tests/DictionaryTest.cpp
     tests/TranslationWorkerTest.cpp
     tests/ProblemsTest.cpp
     tests/MoonshineEndToEndTest.cpp

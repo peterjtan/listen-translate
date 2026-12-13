@@ -1,0 +1,18 @@
+// The look presets the Appearance tab offers. C++ fills them in (see SettingsForm.cpp), since
+// fonts differ per OS and the settings store colors as hex text.
+
+export struct ThemeChoice {
+    name: string,
+    background: color,
+    text: color,
+    translation: color,
+    // The same colors as the settings store them ("#RRGGBB").
+    background-hex: string,
+    text-hex: string,
+    translation-hex: string,
+}
+
+export struct FontChoice {
+    label: string,
+    family: string,   // "" = the default font
+}
