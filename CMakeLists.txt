@@ -16,7 +16,8 @@ set(SPDLOG_VERSION 1.15.3)
 set(CPR_VERSION 1.12.0)
 set(LIBOAI_VERSION 4.1.0)
 set(UTFCPP_VERSION 4.0.6)
-set(MINIAUDIO_VERSION 0.11.26)
+# dev-0.12 includes the desktop WASAPI process-loopback fix (miniaudio issue #484).
+set(MINIAUDIO_VERSION c2fe41bd21d9909e28a6dc6e9a136ca95dc68d4c)
 set(SLINT_VERSION 1.19.1)
 set(MOONSHINE_VERSION 0.1.6)
 # Only for Windows ARM64, where Moonshine is built from source: the ONNX Runtime version that

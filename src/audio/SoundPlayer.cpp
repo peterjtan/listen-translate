@@ -56,10 +56,7 @@ void SoundPlayer::play(std::vector<uint8_t> file) {
     deviceConfig.sampleRate = playback->decoder.outputSampleRate;
     deviceConfig.dataCallback = fillBuffer;
     deviceConfig.pUserData = &playback->decoder;
-    throwIfFailed(
-        ma_device_init(nullptr, &deviceConfig, &playback->device),
-        "Opening the playback device"
-    );
+    throwIfFailed(ma_device_init(&deviceConfig, &playback->device), "Opening the playback device");
     playback->deviceReady = true;
     throwIfFailed(ma_device_start(&playback->device), "Starting playback");
 

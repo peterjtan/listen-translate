@@ -4,6 +4,7 @@
 
 #include <cstring>
 #include <optional>
+#include <spdlog/spdlog.h>
 #include <stdexcept>
 
 #ifdef _WIN32
@@ -63,13 +64,14 @@ std::optional<ma_device_info> findDeviceByName(ma_context& context, const std::s
 } // namespace
 
 SystemAudioCapture::SystemAudioCapture(const std::string& deviceName) {
-    if (ma_pcm_rb_init(ma_format_f32, 1, s_ringBufferFrames, nullptr, nullptr, &m_ringBuffer) !=
-        MA_SUCCESS) {
+    const auto ringConfig =
+        ma_audio_ring_buffer_config_init(ma_format_f32, 1, s_sampleRate, s_ringBufferFrames);
+    if (ma_audio_ring_buffer_init(&ringConfig, &m_ringBuffer) != MA_SUCCESS) {
         throw std::runtime_error("Could not create the audio buffer");
     }
     m_ringBufferReady = true;
 
-    if (ma_context_init(nullptr, 0, nullptr, &m_context) != MA_SUCCESS) {
+    if (ma_context_init(nullptr, &m_context) != MA_SUCCESS) {
         release();
         throw std::runtime_error("Could not initialize the audio system");
     }
@@ -92,14 +94,14 @@ SystemAudioCapture::SystemAudioCapture(const std::string& deviceName) {
     // Choose how and from which device to record, depending on the OS.
 #ifdef _WIN32
     ma_device_config config = ma_device_config_init(ma_device_type_loopback);
-    // Every app except this one, so the pronunciation recordings don't turn into captions.
-    // (Windows 10 2004+; miniaudio ignores it when a specific device is chosen.)
-    config.wasapi.loopbackProcessID = static_cast<ma_uint32>(_getpid());
-    config.wasapi.loopbackProcessExclude = MA_TRUE;
     ma_device_id deviceId{};
     if (requestedDevice.has_value()) {
         deviceId = requestedDevice->id;
         config.capture.pDeviceID = &deviceId;
+    } else {
+        // Keep pronunciation playback out of captions while other apps continue to be heard.
+        config.wasapi.loopbackProcessID = static_cast<ma_uint32>(_getpid());
+        config.wasapi.loopbackProcessExclude = MA_TRUE;
     }
     m_deviceName = requestedDevice.has_value() ? deviceName : "Default output";
 
@@ -145,16 +147,35 @@ SystemAudioCapture::SystemAudioCapture(const std::string& deviceName) {
     config.sampleRate = s_sampleRate;
     config.dataCallback = &SystemAudioCapture::onAudio;
     config.pUserData = this;
+    config.pContext = &m_context;
 
-    if (ma_device_init(&m_context, &config, &m_device) != MA_SUCCESS) {
+    ma_result result = ma_device_init(&config, &m_device);
+#ifdef _WIN32
+    if (result != MA_SUCCESS && config.wasapi.loopbackProcessExclude) {
+        spdlog::warn(
+            "Couldn't exclude the app from system audio ({}). Using output loopback.",
+            ma_result_description(result)
+        );
+        config.wasapi.loopbackProcessID = 0;
+        config.wasapi.loopbackProcessExclude = MA_FALSE;
+        result = ma_device_init(&config, &m_device);
+    }
+#endif
+    if (result != MA_SUCCESS) {
         release();
-        throw std::runtime_error("Could not open audio device '" + m_deviceName + "'");
+        throw std::runtime_error(
+            "Could not open audio device '" + m_deviceName + "': " + ma_result_description(result)
+        );
     }
     m_deviceReady = true;
 
-    if (ma_device_start(&m_device) != MA_SUCCESS) {
+    result = ma_device_start(&m_device);
+    if (result != MA_SUCCESS) {
         release();
-        throw std::runtime_error("Could not start capturing from '" + m_deviceName + "'");
+        throw std::runtime_error(
+            "Could not start capturing from '" + m_deviceName +
+            "': " + ma_result_description(result)
+        );
     }
 }
 
@@ -177,7 +198,7 @@ void SystemAudioCapture::release() {
     m_macTap.reset();
 #endif
     if (m_ringBufferReady) {
-        ma_pcm_rb_uninit(&m_ringBuffer);
+        ma_audio_ring_buffer_uninit(&m_ringBuffer);
         m_ringBufferReady = false;
     }
 }
@@ -193,46 +214,45 @@ void SystemAudioCapture::onAudio(
     ma_uint32 frameCount
 ) {
     auto* self = static_cast<SystemAudioCapture*>(device->pUserData);
-    const float* samples = static_cast<const float*>(input);
-
-    // The ring buffer may hand out its free space in two pieces (when it wraps around the end),
-    // so write in a loop.
+    const auto* samples = static_cast<const float*>(input);
+    // A write can accept fewer frames than requested when the buffer is nearly full.
     while (frameCount > 0) {
-        ma_uint32 framesToWrite = frameCount;
-        void* destination = nullptr;
-        ma_result result =
-            ma_pcm_rb_acquire_write(&self->m_ringBuffer, &framesToWrite, &destination);
-        if (result != MA_SUCCESS || framesToWrite == 0) {
+        ma_uint32 framesWritten = 0;
+        const auto result = ma_audio_ring_buffer_write_pcm_frames(
+            &self->m_ringBuffer,
+            samples,
+            frameCount,
+            &framesWritten
+        );
+        if (result != MA_SUCCESS || framesWritten == 0) {
             return; // buffer full: the pipeline has fallen behind, so drop the rest
         }
-        std::memcpy(destination, samples, framesToWrite * sizeof(float));
-        ma_pcm_rb_commit_write(&self->m_ringBuffer, framesToWrite);
-
-        samples += framesToWrite;
-        frameCount -= framesToWrite;
+        if (samples != nullptr) {
+            samples += framesWritten;
+        }
+        frameCount -= framesWritten;
     }
 }
 
 void SystemAudioCapture::takeSamples(std::vector<float>& samples) {
     samples.clear();
 
-    // Same as writing: the data may come out in two pieces.
     while (true) {
-        ma_uint32 framesToRead = ma_pcm_rb_available_read(&m_ringBuffer);
+        void* source = nullptr;
+        const auto framesToRead =
+            ma_audio_ring_buffer_map_consume(&m_ringBuffer, s_ringBufferFrames, &source);
         if (framesToRead == 0) {
             return;
         }
-        void* source = nullptr;
-        ma_pcm_rb_acquire_read(&m_ringBuffer, &framesToRead, &source);
         const float* first = static_cast<const float*>(source);
         samples.insert(samples.end(), first, first + framesToRead);
-        ma_pcm_rb_commit_read(&m_ringBuffer, framesToRead);
+        ma_audio_ring_buffer_unmap_consume(&m_ringBuffer, framesToRead);
     }
 }
 
 std::vector<std::string> SystemAudioCapture::listDevices() {
     ma_context context;
-    if (ma_context_init(nullptr, 0, nullptr, &context) != MA_SUCCESS) {
+    if (ma_context_init(nullptr, &context) != MA_SUCCESS) {
         return {};
     }
     std::vector<std::string> names;

@@ -4,12 +4,12 @@
 // model wants: 16 kHz, mono, 32-bit float. miniaudio does the resampling and channel mixing.
 //
 // Where the system audio comes from:
-// - Windows: miniaudio's loopback mode (records what an output device plays).
+// - Windows: miniaudio's WASAPI process loopback for the default source, or output loopback.
 // - Linux:   the PulseAudio/PipeWire input device named "Monitor of ...".
 // - macOS:   miniaudio can't record system audio by itself, so MacSystemAudioTap first creates
 //            a virtual input device carrying it, which miniaudio then records like a microphone.
 //
-// The audio thread writes into a lock-free ring buffer (miniaudio's ma_pcm_rb); the pipeline
+// The audio thread writes into miniaudio's lock-free audio ring buffer; the pipeline
 // thread empties it with takeSamples(). No locks or memory allocation on the audio thread.
 
 #include <cstdint>
@@ -52,7 +52,7 @@ class SystemAudioCapture {
     void release();
 
     std::string m_deviceName;
-    ma_pcm_rb m_ringBuffer{};
+    ma_audio_ring_buffer m_ringBuffer{};
     ma_context m_context{};
     ma_device m_device{};
     bool m_ringBufferReady = false;

@@ -121,9 +121,10 @@ so it doesn't cover the settings.
 with the word's pronunciation (IPA, US and UK where known), its translation by your translation
 provider (Google or OpenAI Compatible), and its definitions, examples and synonyms by part of
 speech. Speaker buttons say the word in a US or UK voice (in the spoken language for other
-languages), with Google Translate's voice. The captions keep running while it plays: on macOS
-and Windows the capture leaves out the app's own sound (on Linux, and on Windows with a
-specific audio source chosen, the word may show up as a caption). Close the card with × or
+languages), with Google Translate's voice. Captions keep running during playback. macOS excludes
+the app's own sound. Windows tries to exclude it when using the default output and falls back
+to ordinary loopback if that fails. With ordinary loopback or on Linux, the word may show up
+as a caption. Close the card with × or
 Escape; drag its header to move it. Definitions exist only for English (from the free
 [Free Dictionary API](https://dictionaryapi.dev), no key needed); for other spoken languages
 the card shows the translation and the spoken word.
@@ -193,7 +194,7 @@ TEST_SECONDS=180 QUIET=1` (`QUIET` hides the caption-by-caption output).
 | `src/Settings.*` | Settings with defaults, saved as JSON |
 | `src/DataFolder.*` | Finds the `data` folder next to the executable |
 | `src/Problems.*` | Reports problems: a short summary on screen, details in the log |
-| `src/audio/SystemAudioCapture.*` | System-audio capture with miniaudio, delivered as 16 kHz mono |
+| `src/audio/SystemAudioCapture.*` | System-audio capture, delivered as 16 kHz mono |
 | `src/audio/MacSystemAudioTap.*` | macOS only: exposes system audio as an input device miniaudio can record |
 | `src/asr/` | Speech recognition interface, Moonshine implementation, model download |
 | `src/ui/` | C++ side of the UI, namespace `ui` (like the classes generated from the `.slint` files): `AppWindow` (drives the windows; tells `App` about user actions through handlers it registers), `CaptionBoard` (the caption lines on screen), `CaptionWords` (splits a line into clickable words), `SettingsForm` (settings ↔ settings window, font and color presets) |
@@ -221,7 +222,7 @@ no shared objects to lock:
 
 - **UI thread** (`App`, `ui::AppWindow`): windows, settings, caption board.
 - **Audio thread** (owned by miniaudio): writes captured audio into a lock-free ring buffer
-  (miniaudio's `ma_pcm_rb`): no locks, no memory allocation.
+  (miniaudio's `ma_audio_ring_buffer`): no locks, no memory allocation.
 - **Pipeline thread** (`Pipeline`): every 100 ms takes the new audio from the ring buffer, gives
   it to the recognizer and reports captions.
 - **Translation threads** (`TranslationWorker`): do the HTTP calls, up to 3 at once so new text never waits for an older request. With `SPDLOG_LEVEL=debug`, the log shows how long each translation took and how much of that was the model.
@@ -235,10 +236,10 @@ Results reach the UI through `PipelineListener`; `App` hands them to the UI thre
 
 ### Audio
 
-miniaudio records system audio and converts it to 16 kHz mono float, the speech model's native
-format, so no other part of the app deals with sample rates or channels:
+Audio capture delivers 16 kHz mono float, the speech model's native format:
 
-- **Windows:** miniaudio's loopback mode on the output device.
+- **Windows:** miniaudio's WASAPI process loopback excludes the app's own audio for the default
+  source. Miniaudio also captures specific output devices and provides ordinary loopback as a fallback.
 - **Linux:** the PulseAudio/PipeWire "Monitor of ..." input device.
 - **macOS:** miniaudio can't capture system audio itself, so `MacSystemAudioTap` creates a
   Core Audio process tap wrapped in a private virtual input device, which miniaudio records like
