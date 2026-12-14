@@ -120,6 +120,8 @@ target_link_libraries(listen_translate_core PUBLIC
     utf8cpp
 )
 
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+
 add_executable(listen-translate src/main.cpp)
 target_link_libraries(listen-translate PRIVATE listen_translate_core)
 

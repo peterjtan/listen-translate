@@ -6,7 +6,7 @@
 //   RUN_MODEL_TESTS=1 ctest --test-dir build -R MoonshineEndToEnd --output-on-failure -V
 //
 // To measure with your own recording (any WAV; only the first TEST_SECONDS are used):
-//   RUN_MODEL_TESTS=1 TEST_WAV=talk.wav TEST_SECONDS=120 ./build/listen_translate_tests \
+//   RUN_MODEL_TESTS=1 TEST_WAV=talk.wav TEST_SECONDS=120 ./build/bin/listen_translate_tests \
 //       --gtest_filter='MoonshineEndToEnd*'
 
 #include "Settings.h"

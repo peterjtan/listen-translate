@@ -11,16 +11,44 @@ tests in CI, but the app itself hasn't been run there yet.
 
 ## Build & run
 
-You need CMake (3.24+), Ninja and a C++20 compiler. On macOS: `brew install cmake ninja`.
+### Windows (x64 and ARM64)
 
-On Windows: Visual Studio's "Desktop development with C++" includes CMake and Ninja; run the
-commands below from the "Native Tools" prompt for your processor ("x64" or "ARM64"). Install
-Slint first with the matching `Slint-cpp-<version>-win64-MSVC-AMD64.exe` or `-ARM64.exe`
-installer from [Slint's releases](https://github.com/slint-ui/slint/releases) (version in
-`CMakeLists.txt`), and add `-DCMAKE_PREFIX_PATH=<Slint folder>` to step 1. On ARM64, the first
-configure also builds Moonshine from source (about 2 minutes, including a 177 MB download),
-since Moonshine publishes no Windows ARM64 build. The native ARM64 app recognizes speech about
-twice as fast as the x64 app under emulation.
+1. In Visual Studio Installer, select **Desktop development with C++** for the x64 compiler,
+   CMake, and Ninja. To build the ARM64 target as well, add **MSVC ARM64/ARM64EC build tools**
+   under **Individual components**. The first configure also uses `git` to fetch dependencies.
+   [Git for Windows](https://gitforwindows.org/)
+2. Install the Slint version listed as `SLINT_VERSION` in `CMakeLists.txt`. Match the installer
+   and Visual Studio command prompt to the architecture you want to build. [Slint releases](https://github.com/slint-ui/slint/releases)
+
+   | Target | Slint installer | Visual Studio command prompt |
+   | --- | --- | --- |
+   | x64 (Intel or AMD) | `Slint-cpp-<version>-win64-MSVC-AMD64.exe` | x64 Native Tools Command Prompt |
+   | ARM64 (Windows on Arm) | `Slint-cpp-<version>-win64-MSVC-ARM64.exe` | ARM64 Native Tools Command Prompt |
+
+3. In the prompt for your target, change to the folder containing this README. Set `SLINT_DIR`
+   to the matching Slint installation and `BUILD_DIR` to `build\x64` or `build\arm64`. To build
+   both targets, run the commands once in each prompt with its matching paths.
+
+```powershell
+$env:SLINT_DIR="C:\Program Files\Slint-cpp 1.19.1"
+$env:BUILD_DIR="build\arm64"
+& "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\Tools\Launch-VsDevShell.ps1" -Arch arm64
+cmake -S . -B "$env:BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$env:SLINT_DIR"
+cmake --build "$env:BUILD_DIR"
+ctest --test-dir "$env:BUILD_DIR" --output-on-failure
+& "$env:BUILD_DIR\bin\listen-translate.exe"
+```
+
+On ARM64, the first configure also downloads and builds Moonshine from source (about 2 minutes,
+including a 177 MB download). The native ARM64 app recognizes speech about twice as fast as the
+x64 app under emulation.
+
+If you see `Perl not found. Will not build manuals.`, you can continue. Curl uses Perl to build
+its manuals, and the app builds without it.
+
+### macOS and Linux
+
+You need CMake (3.24+), Ninja, and a C++20 compiler. On macOS, run `brew install cmake ninja`.
 
 ```sh
 # 1. Configure: read CMakeLists.txt, download dependencies, generate the build files.
@@ -30,13 +58,13 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 
 # 3. Run.
-open build/listen-translate.app        # macOS (or double-click it in Finder)
-./build/listen-translate               # Windows and Linux
+open build/bin/listen-translate.app    # macOS (or double-click it in Finder)
+./build/bin/listen-translate           # Linux
 ```
 
 On macOS the build makes an app bundle, `listen-translate.app`, so the app starts without a
 Terminal window and macOS asks for the system-audio permission for listen-translate itself.
-(Started from Terminal instead, as `./build/listen-translate.app/Contents/MacOS/listen-translate`,
+(Started from Terminal instead, as `./build/bin/listen-translate.app/Contents/MacOS/listen-translate`,
 the permission goes to Terminal.)
 
 What the configure arguments mean (CMake has no long names for these four options):
@@ -60,8 +88,8 @@ permission to record system audio.
 ### Where files are kept
 
 The app is portable: everything it writes goes into a `data` folder next to the executable
-(`build/data/` when run from the build folder; on macOS inside the app bundle,
-`listen-translate.app/Contents/MacOS/data/`), never into your user profile:
+(`build/x64/bin/data/` or `build/arm64/bin/data/` on Windows, `build/bin/data/` on Linux, and
+`build/bin/listen-translate.app/Contents/MacOS/data/` on macOS), never into your user profile:
 
 | Path | Contents |
 |---|---|
@@ -72,11 +100,15 @@ The app is portable: everything it writes goes into a `data` folder next to the 
 Move or copy the executable's folder and the settings and models come along. The folder must be
 writable.
 
+If you built the app before it moved into `bin/`, copy your existing `data/` folder next to the
+new executable to reuse your settings and models. On macOS, copy it from the old app bundle into
+`Contents/MacOS/` in the new bundle.
+
 ### Cleaning
 
 | Command | Removes |
 |---|---|
-| `rm -rf build` | Everything in the build folder, including the data folder (settings, downloaded models); run step 1 again afterwards. |
+| `rm -rf build` | Everything in the build folder, including the data folder (settings, downloaded models). Run the configure command again afterwards. |
 | `rm -rf cmake-cache` | The downloaded-dependency cache (like `~/.m2`), including CPM itself; the next configure downloads everything again. |
 
 Hover over the caption window to show its buttons in the top-right corner: settings (gear),
@@ -127,9 +159,13 @@ amber; click to dismiss early. The technical details are in the log file (see be
 
 ## Tests
 
+On Windows, point `ctest --test-dir` at the target's `BUILD_DIR` from the build instructions
+above. The test executable is in `bin/` inside that directory. On macOS and Linux it is
+`build/bin/listen_translate_tests`.
+
 ```sh
 ctest --test-dir build --output-on-failure        # unit tests
-RUN_MODEL_TESTS=1 ./build/listen_translate_tests --gtest_filter='MoonshineEndToEnd*'
+RUN_MODEL_TESTS=1 ./build/bin/listen_translate_tests --gtest_filter='MoonshineEndToEnd*'
                                                   # end-to-end with the real model
 ```
 
@@ -240,7 +276,7 @@ All fetched automatically by CMake (versions at the top of `CMakeLists.txt`, dow
 | liboai (maintained fork) | OpenAI Responses API: sends the request JSON as is and parses the stream |
 | nlohmann/json | JSON settings and HTTP bodies |
 | magic_enum | Enum ↔ string |
-| spdlog | Logging (set `SPDLOG_LEVEL=debug` for more detail, e.g. `SPDLOG_LEVEL=debug ./build/listen-translate`) |
+| spdlog | Logging (set `SPDLOG_LEVEL=debug` for more detail, e.g. `SPDLOG_LEVEL=debug ./build/bin/listen-translate` on Linux) |
 | utfcpp | Splitting UTF-8 text into characters |
 | GoogleTest | Tests |
 
@@ -251,7 +287,9 @@ stay hidden.
 
 ## Shipping
 
-The `build/` folder contains everything needed next to the executable (the `data` folder is
+The build output folder (`build/x64/bin/` or `build/arm64/bin/` on Windows, `build/bin/` on
+macOS and Linux)
+contains everything needed next to the executable (the `data` folder is
 created on first run; leave it out to ship without settings or models):
 
 - **macOS:** `listen-translate.app` (it holds the executable, `libslint_cpp.dylib` and the
