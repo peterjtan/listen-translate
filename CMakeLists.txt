@@ -103,7 +103,7 @@ if(APPLE)
 endif()
 
 # Compiles ui/listen_translate_ui.slint into a C++ header (listen_translate_ui.h) with typed window classes, in namespace `ui`.
-slint_target_sources(listen_translate_core ui/listen_translate_ui.slint NAMESPACE ui)
+slint_target_sources(listen_translate_core ui/listen_translate_ui.slint NAMESPACE ui EDITION 1.19)
 # Build images (ui/icons/*.svg) into the executable. Slint's desktop default refers to them by
 # their absolute path on the build machine, which breaks as soon as the app is moved.
 set_property(TARGET listen_translate_core PROPERTY SLINT_EMBED_RESOURCES embed-files)
