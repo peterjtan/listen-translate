@@ -1,42 +1,8 @@
 #pragma once
 
-// Keeps the in-progress caption from jumping around. docs/stabilizer.md explains it with diagrams
-// and examples.
-//
-// The speech engine re-guesses the current sentence several times a second, and each guess can
-// differ from the previous one. Showing every guess as-is makes the text flicker. This class
-// decides which words are "locked" (shown as final-looking text), which are "tentative" (shown
-// dimmed) and which are not shown yet.
-//
-// It combines three ideas. The second and third come from Google's work on stabilizing live
-// translation ("Re-translation versus Streaming for Simultaneous Translation", Arivazhagan et
-// al., 2020;
-// https://research.google/blog/stabilizing-live-speech-translation-in-google-translate/):
-//
-// 1. Local agreement: the longest start that the last N guesses have in common
-//    (N = requiredAgreements) becomes locked. Locked words normally only grow. If N guesses in
-//    a row agree on a different word, the correction is accepted, so rewrites still happen,
-//    but deliberately. Words are compared ignoring capitals and punctuation, which
-//    the engine changes often and which matter little to the reader.
-//
-// 2. Masking ("mask-k"): the last few words of a guess are the most likely to change, because
-//    they depend on audio that hasn't arrived yet (often they are half-heard words). They are
-//    held back until the sentence is finished or later guesses confirm them.
-//
-// 3. Biasing towards what is shown: Google biases its decoder towards the text already on
-//    screen. We can't change the engine, so we do the closest thing from the outside: words on
-//    screen are only removed when a new guess contradicts them, not merely because a guess came
-//    out shorter, and they keep their on-screen spelling when a guess differs only in capitals
-//    or punctuation.
-//
-// When the engine says a segment is finished, its final text always wins.
-//
-// It also decides where caption lines end. The engine only ends a segment at a pause or after
-// about 13 seconds, so one segment can hold several sentences. Each sentence becomes a line of
-// its own as soon as the last N guesses agree that it ended and that another one follows. This
-// uses the engine's guesses, not the text on screen, and never the punctuation at the end of a
-// guess: the engine puts a period there even in the middle of a sentence. Until the sentence end
-// is confirmed, the words after it are not shown, so they never jump from one line to the next.
+// Each recognition guess updates the current caption. Repeated guesses lock words,
+// confirm corrections and decide where to split sentences. The engine's final text wins.
+// See docs/stabilizer.md for the rules, examples and measurements.
 
 #include "asr/SpeechRecognizer.h"
 
@@ -80,18 +46,18 @@ class Stabilizer {
 
     void startNewSegment(const Segment& segment);
     void startNewLine();
-    // `words` without the words at the start that the previous segment already ended with.
-    Words withoutRepeatedStart(const Words& words) const;
-    // The part of a guess that isn't in a finished line yet.
-    Words wordsAfterFinishedLines(const Words& words) const;
+    size_t repeatedWordCount(const Words& guess) const;
+    void removeRepeatedStart(Words& words) const;
+    size_t finishedWordCount(const Words& words, const std::vector<size_t>& positions) const;
+    void removeFinishedLines(Words& words) const;
     // Where the current line can end, if the last guesses agree on it.
     std::optional<size_t> confirmedLineEnd(const Words& latestGuess) const;
-    Caption finishLine(const Words& line);
+    // Consume the line through end (inclusive), leaving the next sentence in words.
+    Caption finishLine(Words& words, size_t end);
     std::vector<Caption> finalLines(Words words);
-    void rememberGuess(const Words& guess);
-    void updateLockedWords(const Words& latestGuess);
-    size_t countWordsLastGuessesAgreeOn(size_t guessCount) const;
-    Words chooseWordsToShow(const Words& latestGuess) const;
+    void updateLockedWords(const Words& guess);
+    size_t agreedPrefixLength() const;
+    Words chooseWordsToShow(Words candidate) const;
 
     // How many consecutive guesses must agree before words are locked.
     size_t m_requiredAgreements;

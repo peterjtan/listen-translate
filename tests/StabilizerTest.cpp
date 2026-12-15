@@ -193,6 +193,37 @@ TEST(Stabilizer, FinalTextIsSplitIntoSentencesButShortOnesStayTogether) {
     EXPECT_EQ(captions[1].fullText(), "Then we rank them.");
 }
 
+TEST(Stabilizer, LongLinesPreferAClauseAfterTwelveWords) {
+    Stabilizer stabilizer(2, 0);
+    const std::string clause = "When we left, the rain had already stopped and the sun returned,";
+    const std::string rest = "so we walked home.";
+    const auto captions = stabilizer.update(finalText(clause + " " + rest));
+    ASSERT_EQ(captions.size(), 2u);
+    EXPECT_EQ(captions[0].fullText(), clause);
+    EXPECT_EQ(captions[1].fullText(), rest);
+}
+
+TEST(Stabilizer, AnUnpunctuatedLineBreaksAfterSixteenWordsOnceConfirmed) {
+    Stabilizer stabilizer(2, 0);
+    const std::string line = "one two three four five six seven eight nine ten eleven twelve "
+                             "thirteen fourteen fifteen sixteen";
+    const std::string text = line + " seventeen eighteen";
+    auto captions = stabilizer.update(guess(text));
+    ASSERT_EQ(captions.size(), 1u);
+    EXPECT_EQ(captions[0].fullText(), line);
+    EXPECT_FALSE(captions[0].isFinal);
+
+    captions = stabilizer.update(guess(text));
+    ASSERT_EQ(captions.size(), 2u);
+    EXPECT_TRUE(captions[0].isFinal);
+    EXPECT_EQ(captions[0].stable, line);
+    EXPECT_EQ(captions[1].fullText(), "seventeen eighteen");
+
+    captions = stabilizer.update(finalText(text));
+    ASSERT_EQ(captions.size(), 1u);
+    EXPECT_EQ(captions[0].stable, "seventeen eighteen");
+}
+
 TEST(Stabilizer, WordsAfterASentenceEndWaitUntilItIsConfirmed) {
     Stabilizer stabilizer(2, 0);
     stabilizer.update(guess("This is not a drill."));

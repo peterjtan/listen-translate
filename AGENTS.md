@@ -200,7 +200,9 @@ zh-CN, replaying 60 s of `tests/assets/two_cities.wav` in real time.
   Windows (`LanguageFontGroup`) for its UI font for the spoken and the target language; macOS
   and Linux keep Slint's default. DirectWrite's `MapCharacters` works too but needs a COM class
   implementing `IDWriteTextAnalysisSource`.
-- **Each sentence is a caption line.** The stabilizer ends a line when the last guesses agree,
+- **Prefer sentence breaks.** From word 12, allow a comma, semicolon or colon to end a line.
+  Split at word 16 if more words follow. Keep Moonshine's 20-second segmentation setting.
+  For sentence boundaries, the stabilizer ends a line when the last guesses agree,
   in the engine's raw punctuation, that a sentence ended and another one follows. It never uses
   the punctuation at the end of a guess (about 2 in 3 unfinished guesses end with a made-up
   period) and doesn't show it either, since the translator took it for a sentence end. An

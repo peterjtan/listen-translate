@@ -47,8 +47,8 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    start(["New guess"]) --> repeated["Drop words the engine heard twice<br/><i>withoutRepeatedStart</i>"]
-    repeated --> done["Skip words already in finished lines<br/><i>wordsAfterFinishedLines</i>"]
+    start(["New guess"]) --> repeated["Drop words the engine heard twice<br/><i>removeRepeatedStart</i>"]
+    repeated --> done["Skip words already in finished lines<br/><i>removeFinishedLines</i>"]
     done --> isFinal{"Final text?"}
     isFinal -- yes --> finalLines["Split it into sentences<br/>and finish them all<br/><i>finalLines</i>"]
     isFinal -- no --> punctuation["Remove made-up punctuation<br/><i>withoutGuessedPunctuation</i>"]
@@ -69,7 +69,11 @@ tentative.
 
 This step is known as **local agreement**. The rule fits in one sentence:
 
-> The locked words are the longest start that the last 2 guesses have in common.
+> Find the longest prefix shared by the last two guesses. Update the locked words only
+> when that prefix extends past the words the latest guess already matches.
+
+For example, if “the cat sat” is locked and both guesses say only “the cat”, the line
+keeps “sat”. If both guesses say “the cat ran”, they agree on a replacement and “ran” locks.
 
 The engine changes its mind mostly about the newest words, because it has heard only part of them.
 Words that come out the same in two guesses in a row are more likely to stay. So a word
@@ -126,14 +130,19 @@ is left out until another word follows.
 
 ### 4. Ending lines
 
-Each sentence gets its own line. A line can end after a word if:
+A sentence normally gets its own line. The stabilizer recognizes a sentence boundary when
 
 - the word ends with `.`, `?` or `!` (or `。`, `？`, `！`);
 - it isn't an ellipsis or an abbreviation such as "Dr." or "U.S.";
 - another word follows that doesn't start with a lowercase letter ("the age. of wisdom" goes on);
 - the line has at least 3 words, so that "Okay." doesn't push an older line off the screen.
 
-One guess isn't enough to end the line, though. The next one has to agree:
+For longer sentences, a comma, semicolon or colon at the end of word 12 or later can also end a line.
+If another word follows word 16, the line ends there at the latest. Spaces do not count.
+The same rules apply to live guesses and final text. Moonshine can still end an audio segment
+earlier, including in the middle of a sentence.
+
+With the default settings, two consecutive guesses must agree on a live break:
 
 ```mermaid
 flowchart LR
@@ -250,8 +259,8 @@ The last row is the price: holding back words after a sentence end delays them b
 - **Flicker is still above the goal** of 0.2 erased words per final word. Tentative words are shown
   right away, so they change when the engine changes its mind. **Held-back words** reduces this, at
   the cost of a delay.
-- **Long sentences stay long.** A sentence without a pause or a period can fill 3 or 4 rows (the
-  longest in the recordings has 244 characters), and the engine still cuts some in the middle.
+- **Line width varies.** The 16-word limit controls caption length. Long words and larger
+  fonts can still make a caption wrap across several rows.
 - **Misheard words** can't be fixed here. The stabilizer only chooses between the engine's guesses.
 - **Short sentences in Chinese and Japanese:** the minimum of 3 words per line counts characters in
   these languages, so very short lines are possible. This hasn't been tested with real speech.
@@ -265,7 +274,7 @@ The last row is the price: holding back words after a sentence end delays them b
 
    ```sh
    RUN_MODEL_TESTS=1 TEST_WAV=talk.wav TEST_SECONDS=180 QUIET=1 \
-       ./build/listen_translate_tests --gtest_filter='MoonshineEndToEnd*'
+       ./build/bin/listen_translate_tests --gtest_filter='MoonshineEndToEnd*'
    ```
 
    It uses the Tiny model, so its numbers differ from those above.

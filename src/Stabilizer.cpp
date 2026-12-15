@@ -4,6 +4,7 @@
 #include <cctype>
 #include <iterator>
 #include <utf8.h>
+#include <utility>
 
 namespace {
 
@@ -90,6 +91,8 @@ Words realWordsOf(const std::string& text) {
 // Sentences with fewer words than this share a line with the next one. Otherwise every "Okay."
 // would push an older line off the screen.
 constexpr size_t s_minWordsPerLine = 3;
+constexpr size_t s_preferClauseAfter = 12;
+constexpr size_t s_maxWordsPerLine = 16;
 
 // How many words the engine can hear twice when it cuts continuous speech (about half a second).
 constexpr size_t s_maxRepeatedWords = 3;
@@ -125,34 +128,35 @@ size_t nextRealWord(const Words& words, size_t index) {
     return next;
 }
 
-// True if a sentence ends at `index` and another one follows. A lowercase word after the period
-// means the sentence goes on ("It was the age. of wisdom").
-bool isSentenceBreak(const Words& words, size_t index) {
-    size_t next = nextRealWord(words, index);
-    if (!endsSentence(words[index]) || next >= words.size()) {
-        return false;
-    }
-    auto firstByte = static_cast<unsigned char>(words[next].front());
-    bool sentenceGoesOn = firstByte < 0x80 && std::islower(firstByte);
-    return !sentenceGoesOn;
-}
-
-// True if the words up to and including `index` should be a caption line of their own.
-bool isLineEnd(const Words& words, size_t index) {
-    auto lineEnd = words.begin() + static_cast<long>(index) + 1;
-    auto spaces = std::count_if(words.begin(), lineEnd, isSpaceItem);
-    size_t realWords = index + 1 - static_cast<size_t>(spaces);
-    return realWords >= s_minWordsPerLine && isSentenceBreak(words, index);
-}
-
-// The words up to the first sentence end, or all of them if there is none.
-Words upToFirstLineEnd(const Words& words) {
-    for (size_t index = 0; index < words.size(); index++) {
-        if (isLineEnd(words, index)) {
-            return Words(words.begin(), words.begin() + static_cast<long>(index) + 1);
+// Prefer sentence endings. In long sentences, use a clause boundary or the word limit.
+std::optional<size_t> firstLineEnd(const Words& words) {
+    static const std::vector<std::string> s_clauseEnds = {",", ";", ":", "，", "；", "："};
+    size_t count = 0;
+    for (size_t index = 0; index < words.size(); ++index) {
+        const auto& word = words[index];
+        if (isSpaceItem(word)) {
+            continue;
+        }
+        ++count;
+        const size_t next = nextRealWord(words, index);
+        if (next == words.size()) {
+            break;
+        }
+        if (count >= s_maxWordsPerLine) {
+            return index;
+        }
+        if (count >= s_preferClauseAfter && endsWithAnyOf(word, s_clauseEnds)) {
+            return index;
+        }
+        if (count >= s_minWordsPerLine && endsSentence(word)) {
+            // A lowercase continuation can follow a spurious period ("the age. of wisdom").
+            const auto firstByte = static_cast<unsigned char>(words[next].front());
+            if (firstByte >= 0x80 || !std::islower(firstByte)) {
+                return index;
+            }
         }
     }
-    return words;
+    return std::nullopt;
 }
 
 // Removes punctuation the engine makes up while a sentence is still being spoken: it ends most
@@ -207,37 +211,31 @@ Stabilizer::Stabilizer(int requiredAgreements, int heldBackWords) :
 }
 
 std::vector<Caption> Stabilizer::update(const Segment& segment) {
-    bool isNewSegment = m_currentSegmentId != segment.id;
-    if (isNewSegment) {
+    if (m_currentSegmentId != segment.id) {
         startNewSegment(segment);
     }
 
-    Words words = wordsAfterFinishedLines(withoutRepeatedStart(splitIntoWords(segment.text)));
+    Words words = splitIntoWords(segment.text);
+    removeRepeatedStart(words);
+    removeFinishedLines(words);
     if (segment.isFinal) {
         m_currentSegmentId.reset();
-        return finalLines(words);
+        return finalLines(std::move(words));
     }
 
     std::vector<Caption> captions;
-    Words latestGuess = withoutGuessedPunctuation(std::move(words));
-    rememberGuess(latestGuess);
-    updateLockedWords(latestGuess);
-
-    if (std::optional<size_t> lineEnd = confirmedLineEnd(latestGuess)) {
-        auto afterLine = latestGuess.begin() + static_cast<long>(*lineEnd) + 1;
-        captions.push_back(finishLine(Words(latestGuess.begin(), afterLine)));
-
-        // The words after the sentence start the next line.
-        auto nextLine =
-            latestGuess.begin() + static_cast<long>(nextRealWord(latestGuess, *lineEnd));
-        latestGuess.erase(latestGuess.begin(), nextLine);
-        rememberGuess(latestGuess);
-        updateLockedWords(latestGuess);
+    Words guess = withoutGuessedPunctuation(std::move(words));
+    updateLockedWords(guess);
+    if (auto end = confirmedLineEnd(guess)) {
+        captions.push_back(finishLine(guess, *end));
+        updateLockedWords(guess);
     }
 
-    // If the guess contains another sentence end, it isn't confirmed yet. The words after it wait
-    // for the next guess.
-    m_shownWords = chooseWordsToShow(upToFirstLineEnd(latestGuess));
+    // Keep the full guess in the history, but hide words after an unconfirmed break.
+    if (auto end = firstLineEnd(guess)) {
+        guess.resize(*end + 1);
+    }
+    m_shownWords = chooseWordsToShow(std::move(guess));
     if (m_shownWords.empty()) {
         return captions;
     }
@@ -276,228 +274,192 @@ void Stabilizer::startNewLine() {
     m_shownWords.clear();
 }
 
-Stabilizer::Words Stabilizer::withoutRepeatedStart(const Words& words) const {
-    if (m_wordsBeforeCut.empty()) {
-        return words;
+size_t Stabilizer::repeatedWordCount(const Words& guess) const {
+    if (guess.empty()) {
+        return 0;
     }
-    Words realWords = words;
-    std::erase_if(realWords, isSpaceItem);
-
-    // Compares the last `count` words before the cut with the words from `start` on. A guess that
-    // has only just begun can be shorter; then all of it must match.
-    const auto repeats = [&](size_t count, size_t start) {
-        if (start >= realWords.size()) {
-            return false;
+    // Try the longest overlap first. A short guess can repeat just the beginning
+    // of the overlap, so compare only the words we have heard so far.
+    for (size_t count = m_wordsBeforeCut.size(); count > 0; --count) {
+        const auto previous = m_wordsBeforeCut.end() - count;
+        const size_t available = std::min(count, guess.size());
+        if (std::equal(guess.begin(), guess.begin() + available, previous, isSameWord)) {
+            return count;
         }
-        size_t wordsToCompare = std::min(count, realWords.size() - start);
-        return std::equal(
-            realWords.begin() + static_cast<long>(start),
-            realWords.begin() + static_cast<long>(start + wordsToCompare),
-            m_wordsBeforeCut.end() - static_cast<long>(count),
-            isSameWord
-        );
-    };
 
-    size_t repeatedWords = 0;
-    for (size_t count = m_wordsBeforeCut.size(); count > 0 && repeatedWords == 0; count--) {
-        if (repeats(count, 0)) {
-            repeatedWords = count;
-        } else if (count >= 2 && realWords.size() > count && repeats(count, 1)) {
-            // The first word was cut in half and heard wrong ("poking holes in" / "10 holes in").
-            repeatedWords = count + 1;
-        }
-    }
-
-    size_t firstKept = 0;
-    for (size_t word = 0; word < repeatedWords && firstKept < words.size(); word++) {
-        firstKept = nextRealWord(words, firstKept);
-    }
-    return Words(words.begin() + static_cast<long>(firstKept), words.end());
-}
-
-Stabilizer::Words Stabilizer::wordsAfterFinishedLines(const Words& words) const {
-    if (m_finishedWords.empty()) {
-        return words;
-    }
-
-    std::vector<size_t> realWords; // their positions in `words`
-    for (size_t index = 0; index < words.size(); index++) {
-        if (!isSpaceItem(words[index])) {
-            realWords.push_back(index);
-        }
-    }
-
-    // True if the last two finished words are the ones just before position `count`.
-    const auto finishedLinesEndAt = [&](size_t count) {
-        size_t wordsToCompare = std::min<size_t>(2, m_finishedWords.size());
-        if (count < wordsToCompare || count > realWords.size()) {
-            return false;
-        }
-        for (size_t back = 1; back <= wordsToCompare; back++) {
-            const std::string& finished = m_finishedWords[m_finishedWords.size() - back];
-            if (!isSameWord(words[realWords[count - back]], finished)) {
-                return false;
+        // A cut can garble the first word ("poking holes in" becomes "10 holes in").
+        // Skip it only if at least two complete words after it match.
+        if (count >= 2 && guess.size() > count) {
+            const auto afterFragment = guess.begin() + 1;
+            if (std::equal(afterFragment, afterFragment + count, previous, isSameWord)) {
+                return count + 1;
             }
         }
-        return true;
+    }
+    return 0;
+}
+
+void Stabilizer::removeRepeatedStart(Words& words) const {
+    if (m_wordsBeforeCut.empty()) {
+        return;
+    }
+    Words guess = words;
+    std::erase_if(guess, isSpaceItem);
+    const size_t repeated = repeatedWordCount(guess);
+    size_t firstKept = 0;
+    for (size_t word = 0; word < repeated && firstKept < words.size(); ++word) {
+        firstKept = nextRealWord(words, firstKept);
+    }
+    words.erase(words.begin(), words.begin() + firstKept);
+}
+
+size_t Stabilizer::finishedWordCount(
+    const Words& words,
+    const std::vector<size_t>& positions
+) const {
+    // The engine may have inserted or dropped words in a sentence we already finished.
+    // Find its last two words near the expected boundary, trying closer matches first.
+    const auto expected = std::ssize(m_finishedWords);
+    const auto matchesEnd = [&](auto end) {
+        if (end < 1 || end > std::ssize(positions)) {
+            return false;
+        }
+        if (!isSameWord(words[positions[end - 1]], m_finishedWords.back())) {
+            return false;
+        }
+        if (expected == 1) {
+            return true;
+        }
+        return end >= 2 && isSameWord(words[positions[end - 2]], m_finishedWords[expected - 2]);
     };
 
-    // The engine can still revise the finished part, adding or removing a few words, so look for
-    // its end around the expected place too.
-    size_t finishedCount = m_finishedWords.size();
-    const size_t maxShift = 3;
-    for (size_t shift = 0; shift <= maxShift; shift++) {
-        if (finishedLinesEndAt(m_finishedWords.size() + shift)) {
-            finishedCount = m_finishedWords.size() + shift;
-            break;
+    for (int offset : {0, 1, -1, 2, -2, 3, -3}) {
+        if (matchesEnd(expected + offset)) {
+            return static_cast<size_t>(expected + offset);
         }
-        if (m_finishedWords.size() > shift && finishedLinesEndAt(m_finishedWords.size() - shift)) {
-            finishedCount = m_finishedWords.size() - shift;
-            break;
-        }
+    }
+    return m_finishedWords.size();
+}
+
+void Stabilizer::removeFinishedLines(Words& words) const {
+    if (m_finishedWords.empty()) {
+        return;
     }
 
-    if (finishedCount >= realWords.size()) {
-        return {};
+    // Match real words, then use their original positions to preserve spacing.
+    std::vector<size_t> positions;
+    for (size_t index = 0; index < words.size(); ++index) {
+        if (!isSpaceItem(words[index])) {
+            positions.push_back(index);
+        }
     }
-    return Words(words.begin() + static_cast<long>(realWords[finishedCount]), words.end());
+    const size_t finished = finishedWordCount(words, positions);
+    if (finished >= positions.size()) {
+        words.clear();
+        return;
+    }
+    words.erase(words.begin(), words.begin() + positions[finished]);
 }
 
 std::optional<size_t> Stabilizer::confirmedLineEnd(const Words& latestGuess) const {
     if (m_recentGuesses.size() < m_requiredAgreements || !startsWith(latestGuess, m_lockedWords)) {
         return std::nullopt;
     }
-    for (size_t index = 0; index < m_lockedWords.size(); index++) {
-        // Locking ignores punctuation, so check that the guesses agree on the sentence end too.
-        bool guessesAgree =
-            std::all_of(m_recentGuesses.begin(), m_recentGuesses.end(), [&](const Words& guess) {
-                return index < guess.size() && isLineEnd(guess, index);
-            });
-        if (guessesAgree) {
-            return index;
+    const auto end = firstLineEnd(latestGuess);
+    if (!end || *end >= m_lockedWords.size()) {
+        return std::nullopt;
+    }
+    // Word agreement ignores punctuation. Confirm the break separately.
+    for (const auto& guess : m_recentGuesses) {
+        if (firstLineEnd(guess) != end) {
+            return std::nullopt;
         }
     }
-    return std::nullopt;
+    return end;
 }
 
-Caption Stabilizer::finishLine(const Words& line) {
-    std::copy_if(
-        line.begin(),
-        line.end(),
-        std::back_inserter(m_finishedWords),
-        [](const std::string& item) {
-            return !isSpaceItem(item);
-        }
-    );
+Caption Stabilizer::finishLine(Words& words, size_t end) {
+    const auto afterLine = words.begin() + end + 1;
     Caption caption{
         .id = m_currentLineId,
-        .stable = join(line.begin(), line.end()),
-        .tentative = "",
+        .stable = join(words.begin(), afterLine),
         .isFinal = true,
     };
+
+    // Later guesses repeat the whole segment. Remember where this line ended.
+    for (auto word = words.begin(); word != afterLine; ++word) {
+        if (!isSpaceItem(*word)) {
+            m_finishedWords.push_back(*word);
+        }
+    }
+    words.erase(words.begin(), words.begin() + nextRealWord(words, end));
     startNewLine();
     return caption;
 }
 
 std::vector<Caption> Stabilizer::finalLines(Words words) {
-    if (words.empty() && !m_shownWords.empty()) {
-        // The final text has nothing beyond the finished lines: end the open line as it is.
+    if (words.empty()) {
+        // The engine sometimes ends a segment by repeating only the finished lines.
         words = m_shownWords;
     }
 
     std::vector<Caption> captions;
-    size_t index = 0;
-    while (index < words.size()) {
-        if (!isLineEnd(words, index)) {
-            index++;
-            continue;
-        }
-        auto afterLine = words.begin() + static_cast<long>(index) + 1;
-        captions.push_back(finishLine(Words(words.begin(), afterLine)));
-        words.erase(words.begin(), words.begin() + static_cast<long>(nextRealWord(words, index)));
-        index = 0;
-    }
-    if (!words.empty()) {
-        captions.push_back(finishLine(words));
+    while (!words.empty()) {
+        const size_t end = firstLineEnd(words).value_or(words.size() - 1);
+        captions.push_back(finishLine(words, end));
     }
     return captions;
 }
 
-void Stabilizer::rememberGuess(const Words& guess) {
+void Stabilizer::updateLockedWords(const Words& guess) {
     m_recentGuesses.push_back(guess);
-    while (m_recentGuesses.size() > m_requiredAgreements) {
-        m_recentGuesses.pop_front();
-    }
-}
-
-void Stabilizer::updateLockedWords(const Words& latestGuess) {
-    size_t lockedCount = m_lockedWords.size();
-    size_t wordsMatchingLocked = countMatchingLeadingWords(latestGuess, m_lockedWords);
-    bool latestGuessKeepsLockedWords = wordsMatchingLocked == lockedCount;
-
-    if (latestGuessKeepsLockedWords) {
-        // Lock more words once the last N guesses agree on more than is locked.
-        size_t agreed = countWordsLastGuessesAgreeOn(m_requiredAgreements);
-        if (agreed > lockedCount) {
-            m_lockedWords.assign(latestGuess.begin(), latestGuess.begin() + agreed);
-        }
+    if (m_recentGuesses.size() < m_requiredAgreements) {
         return;
     }
+    if (m_recentGuesses.size() > m_requiredAgreements) {
+        m_recentGuesses.pop_front();
+    }
 
-    // The latest guess contradicts a locked word. Accept the correction only if the last N
-    // guesses agree on the replacement word itself; if they merely disagree among themselves,
-    // keep the locked words rather than cutting them short.
-    size_t agreed = countWordsLastGuessesAgreeOn(m_requiredAgreements);
-    bool guessesAgreeOnReplacement = agreed > wordsMatchingLocked;
-    if (guessesAgreeOnReplacement) {
-        m_lockedWords.assign(latestGuess.begin(), latestGuess.begin() + agreed);
+    // Extend the locked text or correct it only when the guesses agree past the
+    // first difference. A shorter guess alone cannot erase a locked word.
+    const size_t matching = countMatchingLeadingWords(guess, m_lockedWords);
+    size_t agreed = agreedPrefixLength();
+    // A long guess can already contain words for the next line.
+    if (auto end = firstLineEnd(guess)) {
+        agreed = std::min(agreed, *end + 1);
+    }
+    if (agreed > matching) {
+        m_lockedWords.assign(guess.begin(), guess.begin() + agreed);
     }
 }
 
-size_t Stabilizer::countWordsLastGuessesAgreeOn(size_t guessCount) const {
-    if (m_recentGuesses.size() < guessCount) {
-        return 0;
+size_t Stabilizer::agreedPrefixLength() const {
+    const Words& first = m_recentGuesses.front();
+    size_t length = first.size();
+    for (size_t i = 1; i < m_recentGuesses.size(); ++i) {
+        length = std::min(length, countMatchingLeadingWords(first, m_recentGuesses[i]));
     }
-    auto first = m_recentGuesses.end() - static_cast<long>(guessCount);
-    size_t agreedWordCount = first->size();
-    for (auto guess = first + 1; guess != m_recentGuesses.end(); guess++) {
-        agreedWordCount = std::min(agreedWordCount, countMatchingLeadingWords(*first, *guess));
-    }
-    return agreedWordCount;
+    return length;
 }
 
-Stabilizer::Words Stabilizer::chooseWordsToShow(const Words& latestGuess) const {
-    // Locked words are always shown. If the guess contradicts them (a one-off flicker), show
-    // nothing else from it.
-    Words candidate = m_lockedWords;
-
-    if (startsWith(latestGuess, m_lockedWords)) {
-        // Masking: hold back the last few words of the guess. Words that are already locked
-        // are never held back: later guesses have confirmed them.
-        Words masked = latestGuess;
-        dropLastWordsFrom(masked, m_heldBackWords);
-        if (masked.size() > candidate.size()) {
-            candidate = std::move(masked);
-        }
+Stabilizer::Words Stabilizer::chooseWordsToShow(Words candidate) const {
+    // Hold back uncertain words, always keeping the locked prefix.
+    dropLastWordsFrom(candidate, m_heldBackWords);
+    if (candidate.size() <= m_lockedWords.size() || !startsWith(candidate, m_lockedWords)) {
+        candidate = m_lockedWords;
     }
 
-    // Biasing towards what is on screen:
-    // - If everything we would show is already on screen, keep the screen as it is. The guess
-    //   merely came out shorter; that is no reason to erase words the reader may have read.
-    // - Words on screen that the guess only spells differently ("ever," / "ever") keep the
-    //   form on screen, so they don't flicker. The final text decides in the end.
-    bool alreadyShown = startsWith(m_shownWords, candidate);
-    if (alreadyShown) {
+    size_t matching = countMatchingLeadingWords(candidate, m_shownWords);
+    if (matching == candidate.size()) {
         return m_shownWords;
     }
-    // - Except the last word on screen: its punctuation was left out until more words followed
-    //   (see withoutGuessedPunctuation), so now it gets the guess's.
-    size_t sameAsShown = countMatchingLeadingWords(candidate, m_shownWords);
-    bool lastShownWordIncluded = sameAsShown > 0 && sameAsShown == m_shownWords.size();
-    if (lastShownWordIncluded) {
-        sameAsShown--;
+
+    // Preserve spelling already on screen. When the line grows, let the previous
+    // last word gain punctuation that was hidden while it was at the end.
+    if (matching > 0 && matching == m_shownWords.size()) {
+        --matching;
     }
-    std::copy_n(m_shownWords.begin(), sameAsShown, candidate.begin());
+    std::copy_n(m_shownWords.begin(), matching, candidate.begin());
     return candidate;
 }
 
