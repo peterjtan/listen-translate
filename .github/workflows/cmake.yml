@@ -22,22 +22,28 @@ permissions:
 
 jobs:
   build:
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.runner }}
     env:
       SCCACHE_GHA_ENABLED: "true"
     strategy:
       fail-fast: false
       matrix:
         os:
-          - ubuntu-latest
-          - windows-latest
-          - windows-11-arm
-          - macos-latest
+          - ubuntu
+          - windows-x64
+          - windows-arm64
+          - macos
         include:
+          - os: ubuntu
+            runner: ubuntu-latest
+          - os: macos
+            runner: macos-latest
           # The compiler each Windows runner uses: native for its processor.
-          - os: windows-latest
+          - os: windows-x64
+            runner: windows-latest
             msvc-arch: x64
-          - os: windows-11-arm
+          - os: windows-arm64
+            runner: windows-11-arm
             msvc-arch: arm64
 
     steps:
@@ -69,9 +75,16 @@ jobs:
         uses: actions/cache@v6
         with:
           path: cmake-cache
-          key: cmake-${{ runner.os }}-${{ matrix.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}
+          key: cmake-${{ matrix.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}
           restore-keys: |
-            cmake-${{ runner.os }}-${{ matrix.os }}-
+            cmake-${{ matrix.os }}-
+
+      - name: Cache Moonshine ARM64 build
+        if: matrix.os == 'windows-arm64'
+        uses: actions/cache@v6
+        with:
+          path: build/moonshine-windows-arm64
+          key: moonshine-${{ matrix.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/MoonshineWindowsArm64.cmake') }}
 
       - name: Configure CMake
         run: >-
