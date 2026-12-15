@@ -171,9 +171,9 @@ checkboxes and dropdowns right away. Tuning knobs for the speech recognizer and 
 aim for captions within about 200 ms with moderate flicker.
 
 For translation, **OpenAI Compatible** streams captions through the OpenAI Responses API
-(`POST <base URL>/responses`). Translated text appears as it arrives. Each request includes the
-translation already on screen and asks the model to keep its wording, and the app keeps the start
-of a line as first shown, so a line grows instead of being rephrased on every update. With
+(`POST <base URL>/responses`). The prompt asks the model to preserve the wording on screen
+where it still fits. The app accepts revisions anywhere in the translation. A new stream replaces
+the previous translation once it catches up in length or finishes. With
 `SPDLOG_LEVEL=debug` the log reports how much shown translation text was still replaced
 ("Translation flicker"). It works with OpenAI and
 any provider offering the Responses API. **Base URL**, **API key**, and **Model** are required.

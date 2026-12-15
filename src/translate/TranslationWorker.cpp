@@ -3,39 +3,15 @@
 #include "Problems.h"
 #include "translate/Translator.h"
 
-#include <algorithm>
 #include <optional>
 #include <spdlog/spdlog.h>
+#include <utility>
 
 namespace {
 
 // How many translation requests may run at the same time. Requests take about as long as the
 // model needs to answer (often 0.5 s or more), while captions change every ~100 ms.
 constexpr int s_maxRequestsInFlight = 3;
-
-// How many lines before the newest finished one are remembered. Their last answers can still be
-// on the way, since several short lines can finish almost at once.
-constexpr uint64_t s_finishedLinesToRemember = 10;
-
-// The end of a translation is the part most likely to change when more words are spoken, so this
-// many words (Chinese/Japanese/Korean: characters) are not fixed.
-constexpr size_t s_translationWordsNotFixed = 3;
-
-// The last words of a caption are often heard wrong at first. The fixed start of a translation
-// stays even if this many of them are corrected.
-constexpr size_t s_captionWordsNotFixed = 2;
-
-// After this many answers in a row that change the fixed start, the next one is shown anyway, so
-// a line never gets stuck. (Measured: 2 doesn't avoid more rewrites than 1, but delays more text.)
-constexpr int s_maxRejectedAnswers = 1;
-
-std::vector<std::string> wordsWithoutSpaces(const std::string& text) {
-    std::vector<std::string> words = splitIntoWords(text);
-    std::erase_if(words, [](const std::string& word) {
-        return trimmedText(word).empty();
-    });
-    return words;
-}
 
 } // namespace
 
@@ -66,81 +42,59 @@ TranslationWorker::~TranslationWorker() {
 }
 
 void TranslationWorker::submit(const Caption& caption) {
-    // Only the locked words of a line still being spoken: the dimmed ones are often heard wrong,
-    // and their translation then showed a wrong meaning until it was corrected. Measured on a
-    // real-time replay: requests -23%, translations shown from misheard words 43-49% -> 0%,
-    // but the median wait for a word's translation 400-530 -> 870-920 ms.
-    const std::string textToTranslate =
-        caption.isFinal ? caption.fullText() : trimmedText(caption.stable);
-
-    if (!shouldTranslate(caption, textToTranslate)) {
+    if (!caption.isFinal && !m_settings.translatePartials) {
         return;
     }
 
-    const Clock::time_point now = Clock::now();
-    m_previousRequests[caption.id] = PreviousRequest{.text = textToTranslate, .sentAt = now};
-    if (caption.isFinal) {
-        // Older captions will never be translated again; forget them.
-        std::erase_if(m_previousRequests, [&](const auto& entry) {
-            return entry.first != caption.id;
-        });
+    // Tentative words can still change while the speaker is talking.
+    std::string text = caption.isFinal ? caption.fullText() : trimmedText(caption.stable);
+    if (text.find_first_not_of(" \t\r\n") == std::string::npos) {
+        return;
     }
 
-    const uint64_t requestNumber = m_nextRequestNumber++;
+    const auto now = Clock::now();
+    auto& line = m_openLines[caption.id];
+    if (!line) {
+        line = std::make_shared<LineState>();
+    } else if (!caption.isFinal) {
+        const auto interval = std::chrono::milliseconds(m_settings.partialDebounceMs);
+        if (text == line->lastQueuedText || now - line->lastQueuedAt < interval) {
+            return;
+        }
+    }
+
+    Request request{
+        .captionId = caption.id,
+        .requestNumber = m_nextRequestNumber++,
+        .text = std::move(text),
+        .isFinal = caption.isFinal,
+        .queuedAt = now,
+        .line = line,
+    };
     {
         std::lock_guard<std::mutex> lock(m_mutex);
-        m_newestRequestNumbers[caption.id] = requestNumber;
-    }
-    m_queue.push(
-        Request{
-            .captionId = caption.id,
-            .requestNumber = requestNumber,
-            .text = textToTranslate,
-            .isFinal = caption.isFinal,
-            .submittedAt = now,
-        }
-    );
-}
-
-bool TranslationWorker::shouldTranslate(
-    const Caption& caption,
-    const std::string& textToTranslate
-) const {
-    bool hasText = textToTranslate.find_first_not_of(" \t\n") != std::string::npos;
-    if (!hasText) {
-        return false;
+        line->latestQueuedRequest = request.requestNumber;
     }
     if (caption.isFinal) {
-        // Even if the text is the same as before: the answer to that request may not have been
-        // shown because it changed the fixed start.
-        return true;
+        // A new speech segment can leave an earlier line without a final update.
+        m_openLines.erase(m_openLines.begin(), m_openLines.upper_bound(caption.id));
+    } else {
+        line->lastQueuedText = request.text;
+        line->lastQueuedAt = now;
     }
-    if (!m_settings.translatePartials) {
-        return false;
-    }
-
-    auto previous = m_previousRequests.find(caption.id);
-    if (previous == m_previousRequests.end()) {
-        return true; // never translated this caption yet
-    }
-
-    bool textChanged = previous->second.text != textToTranslate;
-    auto debounce = std::chrono::milliseconds(m_settings.partialDebounceMs);
-    bool waitedLongEnough = Clock::now() - previous->second.sentAt >= debounce;
-
-    return textChanged && waitedLongEnough;
+    m_queue.push(std::move(request));
 }
 
 void TranslationWorker::run() {
     // Nothing returned means the worker is shutting down.
     while (std::optional<Request> request = m_queue.pop()) {
-        if (isOutdated(*request)) {
+        if (hasNewerRequest(*request)) {
             continue;
         }
         try {
             translate(*request);
         } catch (const UserFacingError& error) {
-            if (isOutdated(*request)) {
+            if (hasNewerRequest(*request)) {
                 // A newer request covers this text, so the user misses nothing.
                 spdlog::info("An outdated translation request failed: {}", error.what());
             } else {
@@ -152,146 +106,94 @@ void TranslationWorker::run() {
     }
 }
 
-bool TranslationWorker::isOutdated(const Request& request) {
+bool TranslationWorker::hasNewerRequest(const Request& request) {
     std::lock_guard<std::mutex> lock(m_mutex);
-    return request.requestNumber < m_newestRequestNumbers[request.captionId];
+    return request.requestNumber < request.line->latestQueuedRequest;
 }
 
 void TranslationWorker::translate(const Request& request) {
     const Clock::time_point startedAt = Clock::now();
     std::optional<Clock::time_point> firstTextAt;
-    std::string received; // the answer so far
+    std::string received;
     const auto onDelta = [&](std::string_view delta) {
-        firstTextAt = firstTextAt.value_or(Clock::now());
+        if (!firstTextAt) {
+            firstTextAt = Clock::now();
+        }
         received += delta;
-        show(request, received, false);
+        updateTranslation(request, received, AnswerStage::Streaming);
     };
-    std::string shownTranslation;
+
+    std::string context;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
-        const ShownTranslation& shown = m_shownTranslations[request.captionId];
-        const bool lineGotShorter = request.text.size() < shown.sourceText.size();
-        shownTranslation = lineGotShorter ? fixedStartFor(shown, request.text) : shown.text;
+        const LineState& line = *request.line;
+        // A shorter caption may have moved some words to the next line.
+        if (request.text.size() >= line.sourceLength) {
+            context = line.shownTranslation;
+        }
     }
     const std::string answer = m_translator->translate(
         request.text,
         m_sourceLanguage,
         m_settings.targetLanguage,
-        shownTranslation,
+        context,
         onDelta
     );
-    show(request, answer, true);
+    updateTranslation(request, answer, AnswerStage::Complete);
 
-    const auto millisecondsSince = [](Clock::time_point start) {
-        return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
+    const auto milliseconds = [&](Clock::duration elapsed) {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
     };
+    const auto totalMs = milliseconds(Clock::now() - startedAt);
+    const auto queueMs = milliseconds(startedAt - request.queuedAt);
+    const auto firstTextMs = firstTextAt ? milliseconds(*firstTextAt - startedAt) : -1;
     spdlog::debug(
         "Translated {} in {} ms (queued {} ms, first text after {} ms): {}",
         request.isFinal ? "line" : "partial line",
-        millisecondsSince(startedAt),
-        std::chrono::duration_cast<std::chrono::milliseconds>(startedAt - request.submittedAt)
-            .count(),
-        firstTextAt
-            ? std::chrono::duration_cast<std::chrono::milliseconds>(*firstTextAt - startedAt)
-                  .count()
-            : -1,
+        totalMs,
+        queueMs,
+        firstTextMs,
         answer
     );
 }
 
-std::string TranslationWorker::fixedStartFor(
-    const ShownTranslation& shown,
-    const std::string& text
-) {
-    const Words captionWords = wordsWithoutSpaces(text);
-    std::string longest;
-    for (const FixedStart& fixed : shown.fixedStarts) {
-        const bool stillApplies =
-            fixed.sourceWords.size() <= captionWords.size() && std::equal(
-                                                                   fixed.sourceWords.begin(),
-                                                                   fixed.sourceWords.end(),
-                                                                   captionWords.begin(),
-                                                                   isSameWord
-                                                               );
-        if (stillApplies) {
-            longest = fixed.text;
-        }
-    }
-    return longest;
-}
-
-void TranslationWorker::fixStart(ShownTranslation& shown) {
-    Words sourceWords = wordsWithoutSpaces(shown.sourceText);
-    Words words = splitIntoWords(shown.text);
-    if (sourceWords.size() <= s_captionWordsNotFixed ||
-        words.size() <= s_translationWordsNotFixed) {
-        return;
-    }
-    sourceWords.resize(sourceWords.size() - s_captionWordsNotFixed);
-    words.resize(words.size() - s_translationWordsNotFixed);
-
-    std::string text;
-    for (const std::string& word : words) {
-        text += word;
-    }
-    // Earlier ones that this one doesn't extend are no longer on screen.
-    std::erase_if(shown.fixedStarts, [&](const FixedStart& fixed) {
-        return !text.starts_with(fixed.text);
-    });
-    shown.fixedStarts.push_back(FixedStart{.text = text, .sourceWords = sourceWords});
-}
-
-void TranslationWorker::show(
+void TranslationWorker::updateTranslation(
     const Request& request,
-    const std::string& translation,
-    bool complete
+    const std::string& answer,
+    AnswerStage stage
 ) {
     if (m_queue.isClosed()) {
         return;
     }
-    const std::string visible = trimmedText(translation);
-    if (visible.empty()) {
+    const std::string text = trimmedText(answer);
+    if (text.empty()) {
         return;
     }
 
     std::lock_guard<std::mutex> lock(m_mutex);
-    ShownTranslation& shown = m_shownTranslations[request.captionId];
-    if (request.requestNumber < shown.requestNumber) {
-        return; // a newer translation is on screen already
-    }
-    const bool lineFinished = request.isFinal && complete;
-
-    const bool keepsFixedStart =
-        visible.starts_with(trimmedText(fixedStartFor(shown, request.text)));
-    const bool mayChangeStart = lineFinished || shown.rejectedAnswers >= s_maxRejectedAnswers;
-    if (!keepsFixedStart && !mayChangeStart) {
-        if (complete) {
-            shown.rejectedAnswers++;
-        }
+    LineState& line = *request.line;
+    if (request.requestNumber < line.shownRequest) {
         return;
     }
 
-    // A newer request streams in from nothing. Keep the longer translation already on screen
-    // until the new one catches up; from then on, the line grows with each piece.
-    const bool sameRequest = request.requestNumber == shown.requestNumber;
-    const bool caughtUp = visible.size() >= shown.text.size();
-    if (!sameRequest && !caughtUp && !complete) {
+    const bool answerComplete = stage == AnswerStage::Complete;
+    // Each stream starts from scratch. Wait for it to catch up or finish.
+    const bool newRequest = request.requestNumber != line.shownRequest;
+    const bool shorterAnswer = text.size() < line.shownTranslation.size();
+    if (newRequest && shorterAnswer && !answerComplete) {
         return;
     }
 
-    const bool textChanged = visible != shown.text;
-    shown.text = visible;
-    shown.sourceText = request.text;
-    shown.requestNumber = request.requestNumber;
+    const bool textChanged = text != line.shownTranslation;
+    line.shownTranslation = text;
+    line.sourceLength = request.text.size();
+    line.shownRequest = request.requestNumber;
     if (textChanged) {
-        m_listener.onTranslation(m_pipelineId, request.captionId, request.requestNumber, visible);
+        m_listener.onTranslation(m_pipelineId, request.captionId, request.requestNumber, text);
     }
+    const bool lineFinished = request.isFinal && answerComplete;
     if (textChanged || lineFinished) {
-        m_erasure.recordShownText(request.captionId, visible, lineFinished);
-    }
-    if (complete) {
-        shown.rejectedAnswers = 0;
-        fixStart(shown);
+        m_erasure.recordShownText(request.captionId, text, lineFinished);
     }
 
     if (lineFinished) {
@@ -301,10 +203,5 @@ void TranslationWorker::show(
             m_erasure.erasedWords(),
             m_erasure.finalWords()
         );
-        const auto isOldLine = [&](const auto& entry) {
-            return entry.first + s_finishedLinesToRemember < request.captionId;
-        };
-        std::erase_if(m_shownTranslations, isOldLine);
-        std::erase_if(m_newestRequestNumbers, isOldLine);
     }
 }

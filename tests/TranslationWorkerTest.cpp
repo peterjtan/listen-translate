@@ -3,10 +3,11 @@
 #include "translate/Translator.h"
 
 #include <condition_variable>
+#include <functional>
+#include <future>
 #include <gtest/gtest.h>
 #include <map>
 #include <mutex>
-#include <thread>
 #include <vector>
 
 namespace {
@@ -19,6 +20,9 @@ class FakeTranslator : public Translator {
         m_answers(std::move(answers)) {
     }
 
+    // Tests can control when a particular response arrives.
+    std::function<void(const std::string&, const TextDelta&)> streamAnswer;
+
     std::string translate(
         const std::string& text,
         const std::string&,
@@ -29,11 +33,13 @@ class FakeTranslator : public Translator {
         {
             std::lock_guard<std::mutex> lock(m_mutex);
             m_shownTranslations[text] = shownTranslation;
-        }
-        if (text.starts_with("slow:")) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            m_requested.notify_all();
         }
         const std::string& answer = m_answers.at(text);
+        if (streamAnswer) {
+            streamAnswer(answer, onDelta);
+            return answer;
+        }
         size_t start = 0;
         while (start < answer.size()) {
             size_t end = start + 1;
@@ -53,7 +59,15 @@ class FakeTranslator : public Translator {
         return m_shownTranslations[text];
     }
 
+    bool waitForRequest(const std::string& text, const std::string& context) {
+        std::unique_lock<std::mutex> lock(m_mutex);
+        return m_requested.wait_for(lock, std::chrono::seconds(5), [&]() {
+            return m_shownTranslations.contains(text) && m_shownTranslations.at(text) == context;
+        });
+    }
+
   private:
+    std::condition_variable m_requested;
     std::map<std::string, std::string> m_answers;
     std::mutex m_mutex;
     std::map<std::string, std::string> m_shownTranslations;
@@ -92,7 +106,7 @@ class RecordingListener : public PipelineListener {
 
 } // namespace
 
-TEST(TranslationWorker, ANewRequestForALineOnlyEverExtendsItsTranslation) {
+TEST(TranslationWorker, WaitsForANewStreamToCatchUp) {
     TranslationSettings settings;
     settings.translatePartials = true;
     settings.partialDebounceMs = 0;
@@ -153,25 +167,29 @@ TEST(TranslationWorker, AnOlderAnswerThatArrivesLateIsNotShown) {
     settings.translatePartials = true;
     settings.partialDebounceMs = 0;
     RecordingListener listener;
-    TranslationWorker worker(
-        std::make_unique<FakeTranslator>(std::map<std::string, std::string>{
-            {"slow: good morning", "OLD"},
-            {"slow: good morning everyone", "buenos días a todos"},
-        }),
-        settings,
-        "en",
-        1,
-        listener
-    );
-
-    // Both requests run at the same time; the newer one finishes first.
-    worker.submit(Caption{.id = 7, .stable = "slow: good morning"});
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    worker.submit(Caption{.id = 7, .stable = "slow: good morning everyone"});
-    ASSERT_TRUE(listener.waitFor("buenos días a todos"));
-    std::this_thread::sleep_for(std::chrono::milliseconds(400)); // the old answer is in by now
-
-    EXPECT_EQ(listener.shown().back(), "buenos días a todos");
+    std::promise<void> olderStreamed;
+    auto translator = std::make_unique<FakeTranslator>(std::map<std::string, std::string>{
+        {"good morning", "A much longer outdated answer"},
+        {"good morning everyone", "Buenos días"},
+    });
+    translator->streamAnswer = [&](const std::string& answer, const Translator::TextDelta& send) {
+        if (answer == "Buenos días") {
+            send(answer);
+            return;
+        }
+        // Make the old answer long enough to pass the stream length check.
+        EXPECT_TRUE(listener.waitFor("Buenos días"));
+        send(answer);
+        olderStreamed.set_value();
+    };
+    FakeTranslator& fake = *translator;
+    TranslationWorker worker(std::move(translator), settings, "en", 1, listener);
+    worker.submit(Caption{.id = 7, .stable = "good morning"});
+    ASSERT_TRUE(fake.waitForRequest("good morning", ""));
+    worker.submit(Caption{.id = 7, .stable = "good morning everyone", .isFinal = true});
+    const auto timeout = std::chrono::seconds(5);
+    ASSERT_EQ(olderStreamed.get_future().wait_for(timeout), std::future_status::ready);
+    EXPECT_EQ(listener.shown(), std::vector<std::string>{"Buenos días"});
 }
 
 TEST(TranslationWorker, SendsTheShownTranslationWithTheNextRequestForTheLine) {
@@ -195,7 +213,7 @@ TEST(TranslationWorker, SendsTheShownTranslationWithTheNextRequestForTheLine) {
     EXPECT_EQ(fake.shownTranslationFor("good morning everyone"), "buenos días");
 }
 
-TEST(TranslationWorker, SendsOnlyTheFixedStartWhenWordsLeftTheLine) {
+TEST(TranslationWorker, OmitsPreviousTranslationWhenTheCaptionShrinks) {
     TranslationSettings settings;
     settings.translatePartials = true;
     settings.partialDebounceMs = 0;
@@ -209,41 +227,33 @@ TEST(TranslationWorker, SendsOnlyTheFixedStartWhenWordsLeftTheLine) {
 
     worker.submit(Caption{.id = 7, .stable = "Good morning. How are"});
     ASSERT_TRUE(listener.waitFor("Buenos días. Cómo están"));
-    std::this_thread::sleep_for(std::chrono::milliseconds(100)); // until the answer is complete
     worker.submit(Caption{.id = 7, .stable = "Good morning.", .isFinal = true});
     ASSERT_TRUE(listener.waitFor("Buenos días."));
 
-    EXPECT_EQ(fake.shownTranslationFor("Good morning."), "Buenos días. ");
+    EXPECT_EQ(fake.shownTranslationFor("Good morning."), "");
 }
 
-TEST(TranslationWorker, AnswersThatChangeTheFixedStartAreNotShown) {
+TEST(TranslationWorker, ShowsRewrittenOpeningsWhileTheCaptionIsStillGrowing) {
     TranslationSettings settings;
     settings.translatePartials = true;
     settings.partialDebounceMs = 0;
     RecordingListener listener;
     auto translator = std::make_unique<FakeTranslator>(std::map<std::string, std::string>{
-        {"we went to the park", "a b c d e f"},
-        {"we went to the park today", "a b c d e f g"},
-        {"we went to the park today and", "z b c d e f g h"},
-        {"we went to the park today and ate", "a b c d e f g h i"},
-        {"he went to the park today and ate", "y b c d e f g h i"},
+        {"we went to the park", "Fuimos al parque a pasear"},
+        {"we went to the park today", "Hoy fuimos al parque"},
+        {"we went to the park today together", "Todos fuimos al parque hoy"},
     });
     TranslationWorker worker(std::move(translator), settings, "en", 1, listener);
-    const auto submit = [&](const std::string& text) {
-        worker.submit(Caption{.id = 7, .stable = text});
-        std::this_thread::sleep_for(std::chrono::milliseconds(100)); // until it is answered
-    };
 
-    submit("we went to the park");
-    submit("we went to the park today");
-    submit("we went to the park today and"); // changes the start: not shown
-    EXPECT_EQ(listener.shown().back(), "a b c d e f g");
+    worker.submit(Caption{.id = 7, .stable = "we went to the park"});
+    ASSERT_TRUE(listener.waitFor("Fuimos al parque a pasear"));
 
-    submit("we went to the park today and ate");
-    EXPECT_EQ(listener.shown().back(), "a b c d e f g h i");
+    // Even a shorter answer must replace the previous wording once complete.
+    worker.submit(Caption{.id = 7, .stable = "we went to the park today"});
+    ASSERT_TRUE(listener.waitFor("Hoy fuimos al parque"));
 
-    submit("he went to the park today and ate"); // the words themselves were corrected: shown
-    EXPECT_EQ(listener.shown().back(), "y b c d e f g h i");
+    worker.submit(Caption{.id = 7, .stable = "we went to the park today together"});
+    ASSERT_TRUE(listener.waitFor("Todos fuimos al parque hoy"));
 }
 
 TEST(TranslationWorker, AFinishedLineIsTranslatedEvenIfItsTextDidNotChange) {
@@ -252,17 +262,13 @@ TEST(TranslationWorker, AFinishedLineIsTranslatedEvenIfItsTextDidNotChange) {
     settings.partialDebounceMs = 0;
     RecordingListener listener;
     auto translator = std::make_unique<FakeTranslator>(std::map<std::string, std::string>{
-        {"we went to the park", "a b c d e f"},
-        {"we went to the park today", "z b c d e f g"},
+        {"we went to the park", "Fuimos al parque"},
     });
+    FakeTranslator& fake = *translator;
     TranslationWorker worker(std::move(translator), settings, "en", 1, listener);
 
     worker.submit(Caption{.id = 7, .stable = "we went to the park"});
-    std::this_thread::sleep_for(std::chrono::milliseconds(100)); // until it is answered
-    worker.submit(Caption{.id = 7, .stable = "we went to the park today"});
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    EXPECT_EQ(listener.shown().back(), "a b c d e f"); // the second answer changed the start
-
-    worker.submit(Caption{.id = 7, .stable = "we went to the park today", .isFinal = true});
-    EXPECT_TRUE(listener.waitFor("z b c d e f g"));
+    ASSERT_TRUE(listener.waitFor("Fuimos al parque"));
+    worker.submit(Caption{.id = 7, .stable = "we went to the park", .isFinal = true});
+    EXPECT_TRUE(fake.waitForRequest("we went to the park", "Fuimos al parque"));
 }

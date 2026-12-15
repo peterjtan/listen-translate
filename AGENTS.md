@@ -102,19 +102,17 @@ zh-CN, replaying 60 s of `tests/assets/two_cities.wav` in real time.
   0.35–0.66; but the median wait until a word's correct translation shows 400–530 → 870–920 ms
   (p90 about the same, 0.9–1.4 s). Debounce 1000 ms saved more requests (46–48) with a lower
   median (770–820 ms) but a worse p90 (1.5 s), and still translated misheard words (35–37%).
-- Every request sends the **current line** plus the **translation currently shown**, with
+- When the caption shrinks, omit the previous translation to avoid carrying over words from
+  the next line. Otherwise send the **current line** plus the **translation currently shown**, with
   instructions to keep that wording where it still fits (without it every shown character was
   rewritten about twice per line), and to follow the caption when it **corrects words heard
   wrong** (without that, mistranslations of misheard words stayed to the end of the line). It
   also forbids ellipses: the model marked unfinished captions with "……" and then kept it as part
   of the shown translation.
-- **The start of a translation is fixed** by `TranslationWorker`: the first wording shown wins,
-  and an answer that changes it is dropped (at most one in a row), unless speech recognition
-  corrected those words or it is the line's final answer. Asking the model isn't enough: requests
-  running at the same time start from different wordings, so two wordings took turns on screen.
-  Measured on 3 minutes each of two YouTube videos (same captions replayed in real time):
-  erasure 1.2–2.0 → 0.9–1.0, line starts rewritten 34–60 → 12–31 per video, median delay about
-  the same (500–580 ms), p90 1.1–1.4 s. Dropping up to two in a row: same rewrites, p90 1.5 s.
+- **Allow the model to revise the opening** (owner decision). Keep wording guidance in the
+  prompt. An earlier version rejected one answer that changed the opening. Before switching
+  to locked words only, that reduced opening rewrites from 34–60 to 12–31 per video on two
+  three-minute replays, but could hide a valid translation.
 - Rejected after measuring:
   - Sending only new words, or chaining with `previous_response_id`: slower, needs
     `store: true`, translated worse.

@@ -282,7 +282,8 @@ screen (*biasing*) come from Google's work on live translation:
 [Stabilizing Live Speech Translation in Google Translate](https://research.google/blog/stabilizing-live-speech-translation-in-google-translate/)
 and "Re-translation versus Streaming for Simultaneous Translation" (Arivazhagan et al., 2020).
 
-The translation has its own protection against flicker, in `src/translate/TranslationWorker.*`: the
-start of a translated line stays as it was first shown (like local agreement, but the first
-complete answer wins instead of 2 that agree, which would add one request of delay), unless the caption itself was corrected, the
-model insists on a change, or the line is finished.
+For unfinished captions, `TranslationWorker` sends only locked words. The OpenAI-compatible
+prompt asks the model to keep the wording on screen where it still fits. If the caption shrinks,
+the worker omits the previous translation because it may include words from the next line.
+The model can revise any part of the translation. A new stream replaces the text on screen
+once it catches up in length or finishes, even if the completed answer is shorter.
