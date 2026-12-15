@@ -3,9 +3,10 @@ import { CaptionWordView } from "caption_word_view.slint";
 import { Icons } from "../icons/icons.slint";
 import { IconButton } from "icon_button.slint";
 import { ProblemBanner } from "problem_banner.slint";
+import { ApplicationWindow } from "../application_window.slint";
 
 // The always-on-top "lyrics" window.
-export component Overlay inherits Window {
+export component Overlay inherits ApplicationWindow {
     in property <[CaptionLine]> lines;
     in property <string> status;
     in property <bool> paused;
@@ -32,7 +33,7 @@ export component Overlay inherits Window {
 
     // Mouse moved while the button is held; the C++ side moves the window by this amount.
     callback drag-moved(length, length);
-    callback open-settings();
+    callback open-settings <=> root.settings-requested;
     callback toggle-pause();
     callback quit();
     callback dismiss-problem();
@@ -41,6 +42,7 @@ export component Overlay inherits Window {
     callback look-up(int, int, length);
 
     title: "listen-translate";
+    icon: Icons.app;
     no-frame: true;
     always-on-top: root.stay-on-top;
     background: transparent;

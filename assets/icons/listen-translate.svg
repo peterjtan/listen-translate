@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
+  <title id="title">Listen Translate</title>
+  <desc id="description">A white audio waveform flows into white and gold caption bars on a slate-blue tile.</desc>
+  <defs>
+    <clipPath id="tile">
+      <path d="M146 13H365C441 13 501 73 501 149V367C501 442 443 502 366 502H145C69 502 9 444 9 368V149C9 74 70 13 146 13Z"/>
+    </clipPath>
+    <linearGradient id="tile-color" x1="70" y1="17" x2="307" y2="465" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#2E4263"/>
+      <stop offset=".48" stop-color="#243553"/>
+      <stop offset="1" stop-color="#202D45"/>
+    </linearGradient>
+    <radialGradient id="tile-light" cx="0" cy="0" r="1" gradientTransform="translate(212 414) scale(294 156)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#344767" stop-opacity=".48"/>
+      <stop offset="1" stop-color="#344767" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rear-wave" x1="54" y1="335" x2="96" y2="489" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#394B6B"/>
+      <stop offset="1" stop-color="#364966" stop-opacity=".12"/>
+    </linearGradient>
+    <linearGradient id="front-wave" x1="262" y1="390" x2="203" y2="489" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#3E5272"/>
+      <stop offset="1" stop-color="#354964" stop-opacity=".18"/>
+    </linearGradient>
+    <linearGradient id="white-stream" x1="180" y1="216" x2="332" y2="225" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#E8ECF4"/>
+      <stop offset=".35" stop-color="#DFE5F0"/>
+      <stop offset=".59" stop-color="#A9BAD1"/>
+      <stop offset=".82" stop-color="#68809F"/>
+      <stop offset="1" stop-color="#405575" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="gold-stream" x1="224" y1="271" x2="299" y2="280" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7B91B2"/>
+      <stop offset="1" stop-color="#30415D"/>
+    </linearGradient>
+    <linearGradient id="gold" x2="0" y2="1">
+      <stop stop-color="#FBC64D"/>
+      <stop offset="1" stop-color="#FDCB57"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="512" height="512" fill="url(#tile-color)"/>
+    <rect width="512" height="512" fill="url(#tile-light)"/>
+    <path d="M0 339C52 322 98 344 145 368C188 391 224 411 274 405C246 432 180 470 114 497H0Z" fill="url(#rear-wave)"/>
+    <path d="M0 411C95 444 169 442 238 420C323 394 395 333 512 351V378C423 357 348 417 271 454C205 486 128 500 34 493Z" fill="url(#front-wave)"/>
+    <path d="M211 274C237 275 267 263 297 260H320V293H302C265 294 247 285 225 285C218 284 214 281 211 274Z" fill="url(#gold-stream)"/>
+    <path d="M56 245H75C95 245 93 197 116 197C139 197 136 267 145 267C153 267 151 155 183 155C217 155 203 250 235 250C259 250 274 205 319 205H334V244H307C269 244 246 285 224 285C195 285 194 199 183 199C173 199 174 310 145 310C119 310 121 233 113 233C106 233 104 269 84 269H56A12 12 0 0 1 56 245Z" fill="url(#white-stream)"/>
+    <rect x="316.5" y="205.2" width="145.5" height="32.2" rx="16.1" fill="#E1E5EE"/>
+    <rect x="285.2" y="259.2" width="177.5" height="33.6" rx="16.8" fill="url(#gold)"/>
+  </g>
+</svg>

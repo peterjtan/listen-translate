@@ -180,7 +180,7 @@ zh-CN, replaying 60 s of `tests/assets/two_cities.wav` in real time.
   an M4, measured from the log). Chosen by the owner over keeping it running with audio thrown
   away: less code, and one way to drop stale results (`App::showFromPipeline`'s pipeline id,
   bumped by `stopPipeline`). Slint has no way to remove queued `invoke_from_event_loop` tasks.
-- macOS builds an **app bundle** (`listen-translate.app`, `cmake/Info.plist`): a bare
+- macOS builds an **app bundle** (`Listen Translate.app`, `cmake/Info.plist`): a bare
   executable opens a Terminal window, and macOS would give the system-audio permission to
   Terminal. `NSAudioCaptureUsageDescription` must stay in the Info.plist, or macOS silently
   denies the audio tap. The data folder stays next to the executable, inside the bundle
@@ -234,7 +234,7 @@ zh-CN, replaying 60 s of `tests/assets/two_cities.wav` in real time.
 ## Secrets and temporary files
 
 - API keys live in `settings.json` in the data folder (`build/data/` on Windows and Linux,
-  `build/listen-translate.app/Contents/MacOS/data/` on macOS). Never print, log, copy or commit
+  `build/bin/Listen Translate.app/Contents/MacOS/data/` on macOS). Never print, log, copy or commit
   them. A check against the real API can read the key from that file inside the program or
   script, but must not echo it.
 - Experiments (temporary tests, fake servers, scripts, downloads, screenshots) go in a scratch

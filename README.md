@@ -1,4 +1,12 @@
-# listen-translate
+<p align="center">
+  <img src="assets/icons/listen-translate.svg" alt="Listen Translate logo" width="128">
+</p>
+
+<h1 align="center">Listen Translate</h1>
+
+<p align="center">
+  Hear it. Read it. Understand it.
+</p>
 
 [![CMake CI](https://github.com/peterjtan/listen-translate/actions/workflows/cmake.yml/badge.svg)](https://github.com/peterjtan/listen-translate/actions/workflows/cmake.yml)
 
@@ -58,14 +66,18 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 
 # 3. Run.
-open build/bin/listen-translate.app    # macOS (or double-click it in Finder)
+open "build/bin/Listen Translate.app" # macOS (or double-click it in Finder)
 ./build/bin/listen-translate           # Linux
 ```
 
-On macOS the build makes an app bundle, `listen-translate.app`, so the app starts without a
-Terminal window and macOS asks for the system-audio permission for listen-translate itself.
-(Started from Terminal instead, as `./build/bin/listen-translate.app/Contents/MacOS/listen-translate`,
-the permission goes to Terminal.)
+On macOS the build makes `Listen Translate.app`, so the app starts without a Terminal window
+and macOS asks for system-audio permission for Listen Translate itself. If you run the
+executable directly with `"./build/bin/Listen Translate.app/Contents/MacOS/Listen Translate"`,
+the permission goes to Terminal.
+
+The **Listen Translate** menu has **Settings…** (⌘+,) and **About Listen Translate**. For macOS
+releases, set the release version in `CMakeLists.txt` and pass a new build number with
+`-DLISTEN_TRANSLATE_MAC_BUILD_NUMBER=<number>`.
 
 What the configure arguments mean (CMake has no long names for these four options):
 
@@ -89,7 +101,7 @@ permission to record system audio.
 
 The app is portable: everything it writes goes into a `data` folder next to the executable
 (`build/x64/bin/data/` or `build/arm64/bin/data/` on Windows, `build/bin/data/` on Linux, and
-`build/bin/listen-translate.app/Contents/MacOS/data/` on macOS), never into your user profile:
+`build/bin/Listen Translate.app/Contents/MacOS/data/` on macOS), never into your user profile:
 
 | Path | Contents |
 |---|---|
@@ -101,8 +113,9 @@ Move or copy the executable's folder and the settings and models come along. The
 writable.
 
 If you built the app before it moved into `bin/`, copy your existing `data/` folder next to the
-new executable to reuse your settings and models. On macOS, copy it from the old app bundle into
-`Contents/MacOS/` in the new bundle.
+new executable to reuse your settings and models. On macOS, this also applies when upgrading
+from `listen-translate.app`. Copy its `Contents/MacOS/data/` into
+`Listen Translate.app/Contents/MacOS/`.
 
 ### Cleaning
 
@@ -201,6 +214,7 @@ TEST_SECONDS=180 QUIET=1` (`QUIET` hides the caption-by-caption output).
 | `src/dictionary/` | Word lookup: `WordLookup` (background thread: entry, translation, recordings), `DictionaryServices` (dictionaryapi.dev entries and Google Translate's speech), `DictionaryEntry` (what the card shows) |
 | `src/audio/SoundPlayer.*` | Plays a spoken word (MP3) with miniaudio |
 | `ui/listen_translate_ui.slint` | UI entry point: re-exports the windows and structs C++ uses; compiled (with everything it imports) to `listen_translate_ui.h` at build time |
+| `ui/application_window.slint` | Shared window base with the macOS app menu |
 | `ui/overlay/` | Caption window (`overlay.slint`) and its parts: clickable words, icon buttons, problem banner, caption line structs |
 | `ui/dictionary/` | Dictionary window (`dictionary_window.slint`), pronunciation buttons, entry structs |
 | `ui/settings/` | Settings window (`settings_window.slint`), its row components, font and theme pickers, and the settings struct |
@@ -292,7 +306,7 @@ macOS and Linux)
 contains everything needed next to the executable (the `data` folder is
 created on first run; leave it out to ship without settings or models):
 
-- **macOS:** `listen-translate.app` (it holds the executable, `libslint_cpp.dylib` and the
+- **macOS:** `Listen Translate.app` (it holds the executable, `libslint_cpp.dylib` and the
   `data` folder; to ship without settings or models, delete `Contents/MacOS/data` first).
   Replacing the app also replaces its settings and models. To open on other Macs without a
   Gatekeeper warning it would have to be signed and notarized (not set up).

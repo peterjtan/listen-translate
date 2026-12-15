@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- macOS app bundle description for listen-translate.app. CMake fills in the ${...} values
+<!-- macOS app bundle description for Listen Translate.app. CMake fills in the ${...} values
      (MACOSX_BUNDLE_* target properties in CMakeLists.txt). -->
 <plist version="1.0">
 <dict>
@@ -12,6 +12,8 @@
     <string>${MACOSX_BUNDLE_BUNDLE_NAME}</string>
     <key>CFBundleDisplayName</key>
     <string>${MACOSX_BUNDLE_BUNDLE_NAME}</string>
+    <key>CFBundleIconFile</key>
+    <string>${MACOSX_BUNDLE_ICON_FILE}</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -29,6 +31,6 @@
     <!-- Shown when macOS asks for "System Audio Recording" permission. Without it, macOS
          denies access to the system audio tap without asking. -->
     <key>NSAudioCaptureUsageDescription</key>
-    <string>listen-translate captions and translates the audio playing on this computer.</string>
+    <string>Listen Translate captures and translates the audio playing on this computer.</string>
 </dict>
 </plist>

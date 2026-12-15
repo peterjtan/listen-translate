@@ -105,7 +105,7 @@ endif()
 
 # Compiles ui/listen_translate_ui.slint into a C++ header (listen_translate_ui.h) with typed window classes, in namespace `ui`.
 slint_target_sources(listen_translate_core ui/listen_translate_ui.slint NAMESPACE ui EDITION 1.19)
-# Build images (ui/icons/*.svg) into the executable. Slint's desktop default refers to them by
+# Build UI images into the executable. Slint's desktop default refers to them by
 # their absolute path on the build machine, which breaks as soon as the app is moved.
 set_property(TARGET listen_translate_core PROPERTY SLINT_EMBED_RESOURCES embed-files)
 
@@ -127,20 +127,31 @@ add_executable(listen-translate src/main.cpp)
 target_link_libraries(listen-translate PRIVATE listen_translate_core)
 
 if(WIN32)
+    enable_language(RC)
+    target_sources(listen-translate PRIVATE assets/icons/app-icon.rc)
+    set_source_files_properties(assets/icons/app-icon.rc PROPERTIES
+        INCLUDE_DIRECTORIES "${PROJECT_SOURCE_DIR}/assets/icons"
+        OBJECT_DEPENDS "${PROJECT_SOURCE_DIR}/assets/icons/app-icon.ico"
+    )
     # Release builds are GUI apps without a console window, still starting at main().
     set_target_properties(listen-translate PROPERTIES WIN32_EXECUTABLE $<CONFIG:Release>)
     target_link_options(listen-translate PRIVATE $<$<CONFIG:Release>:/ENTRY:mainCRTStartup>)
 elseif(APPLE)
-    # An app bundle (listen-translate.app): starts without a Terminal window, and macOS asks for
-    # the system-audio permission for this app (not for Terminal). The executable, the
-    # libraries copied next to it, and the data folder are in listen-translate.app/Contents/MacOS/.
+    target_sources(listen-translate PRIVATE assets/icons/app-icon.icns)
+    set_source_files_properties(assets/icons/app-icon.icns PROPERTIES
+        MACOSX_PACKAGE_LOCATION Resources
+    )
+    # macOS associates the audio permission with this bundle when launched from Finder.
+    set(LISTEN_TRANSLATE_MAC_BUILD_NUMBER "1" CACHE STRING "macOS bundle build number")
     set_target_properties(listen-translate PROPERTIES
+        OUTPUT_NAME "Listen Translate"
         MACOSX_BUNDLE TRUE
         MACOSX_BUNDLE_INFO_PLIST ${PROJECT_SOURCE_DIR}/cmake/Info.plist
-        MACOSX_BUNDLE_BUNDLE_NAME listen-translate
+        MACOSX_BUNDLE_BUNDLE_NAME "Listen Translate"
+        MACOSX_BUNDLE_ICON_FILE app-icon.icns
         MACOSX_BUNDLE_GUI_IDENTIFIER io.github.peterjtan.listen-translate
         MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
-        MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
+        MACOSX_BUNDLE_BUNDLE_VERSION ${LISTEN_TRANSLATE_MAC_BUILD_NUMBER}
     )
 endif()
 

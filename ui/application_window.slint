@@ -1,0 +1,14 @@
+export component ApplicationWindow inherits Window {
+    callback settings-requested();
+
+    if Platform.os == OperatingSystemType.macos: MenuBar {
+        Menu {
+            title: "Listen Translate";
+            MenuItem {
+                title: "Settings…";
+                role: preferences;
+                activated => { root.settings-requested(); }
+            }
+        }
+    }
+}

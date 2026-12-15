@@ -35,7 +35,7 @@ std::filesystem::path windowsExecutablePath() {
 
 #elif defined(__APPLE__)
 
-// Through the bundle API; inside listen-translate.app this is Contents/MacOS/listen-translate.
+// Through the bundle API; inside Listen Translate.app this is Contents/MacOS/Listen Translate.
 std::filesystem::path macExecutablePath() {
     CFURLRef url = CFBundleCopyExecutableURL(CFBundleGetMainBundle());
     if (url == nullptr) {

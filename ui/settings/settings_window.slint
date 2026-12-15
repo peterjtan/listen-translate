@@ -11,8 +11,10 @@ import { FontChoice, ThemeChoice } from "appearance_choices.slint";
 import { FontOption } from "font_option.slint";
 import { ThemeTile } from "theme_tile.slint";
 import { Icons } from "../icons/icons.slint";
+import { ApplicationWindow } from "../application_window.slint";
 
-export component SettingsWindow inherits Window {
+export component SettingsWindow inherits ApplicationWindow {
+    callback open-settings <=> root.settings-requested;
     // The settings being edited. Changes are reported through `apply`.
     in-out property <UiSettings> s;
     in property <[string]> devices;
@@ -33,7 +35,8 @@ export component SettingsWindow inherits Window {
         root.apply(root.s);
     }
 
-    title: "listen-translate · Settings";
+    title: "Listen Translate · Settings";
+    icon: Icons.app;
     preferred-width: 600px;
     preferred-height: 640px;
     property <bool> more-colors-open;

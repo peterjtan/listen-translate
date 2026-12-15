@@ -282,6 +282,9 @@ void AppWindow::openSettingsWindow() {
     window->on_apply([&](const UiSettings& form) {
         onSettingsFormChanged(form);
     });
+    window->on_open_settings([&]() {
+        openSettingsWindow();
+    });
     window->on_close_clicked([&]() {
         closeSettingsWindow();
     });
@@ -346,6 +349,9 @@ void AppWindow::openDictionaryWindow(const std::string& word, float wordX) {
     if (!m_dictionaryWindow.has_value()) {
         m_dictionaryWindow = DictionaryWindow::create();
         slint::ComponentHandle<DictionaryWindow>& window = *m_dictionaryWindow;
+        window->on_open_settings([&]() {
+            openSettingsWindow();
+        });
         window->on_close_clicked([&]() {
             closeDictionaryWindow();
         });
