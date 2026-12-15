@@ -10,6 +10,14 @@ static std::filesystem::path settingsFilePath() {
     return dataFolder() / "settings.json";
 }
 
+bool TranslationSettings::missingRequiredOpenAiFields() const {
+    const auto isBlank = [](const std::string& value) {
+        return value.find_first_not_of(" \t\r\n") == std::string::npos;
+    };
+    return engine == TranslatorEngine::OpenAiCompatible &&
+           (isBlank(openAiBaseUrl) || isBlank(openAiApiKey) || isBlank(openAiModel));
+}
+
 Settings Settings::load() {
     std::filesystem::path path = settingsFilePath();
     if (!std::filesystem::exists(path)) {
@@ -19,7 +27,11 @@ Settings Settings::load() {
     try {
         std::ifstream file(path);
         nlohmann::json json = nlohmann::json::parse(file);
-        return json.get<Settings>();
+        Settings settings = json.get<Settings>();
+        if (settings.translation.missingRequiredOpenAiFields()) {
+            reportError(TranslationSettings::s_openAiFieldsRequired);
+        }
+        return settings;
     } catch (const std::exception& error) {
         reportWarning(
             "Couldn't read the settings file, so the defaults are used.",

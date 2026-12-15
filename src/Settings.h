@@ -82,6 +82,9 @@ enum class TranslatorEngine {
 };
 
 struct TranslationSettings {
+    static constexpr char s_openAiModelPlaceholder[] = "gpt-6-luna";
+    static constexpr char s_openAiFieldsRequired[] = "Enter a base URL, API key, and model.";
+
     TranslatorEngine engine = TranslatorEngine::None;
     std::string targetLanguage = "zh-CN";
     // Also translate the sentence that is still being spoken, not only finished ones.
@@ -92,7 +95,7 @@ struct TranslationSettings {
     std::string googleApiKey;
     std::string openAiBaseUrl = "https://api.openai.com/v1";
     std::string openAiApiKey;
-    std::string openAiModel = "gpt-5.4-mini";
+    std::string openAiModel;
     // Extra fields for the Responses API request, as the provider documents them, e.g.
     // {"temperature": 0.2}. They can't replace "model", "instructions", "input" or "stream".
     // Remove "reasoning" for models that don't accept it.
@@ -100,6 +103,7 @@ struct TranslationSettings {
     // the Responses API rejects, so old settings files start from this default.)
     nlohmann::json openAiResponsesFields = {{"reasoning", {{"effort", "none"}}}, {"store", false}};
 
+    bool missingRequiredOpenAiFields() const;
     bool operator==(const TranslationSettings& other) const = default;
 };
 

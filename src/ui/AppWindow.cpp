@@ -267,6 +267,14 @@ void AppWindow::openSettingsWindow() {
     window->set_models(toStringList(enumNames<MoonshineModel>()));
     window->set_translators(toStringList(translatorChoices()));
     window->set_openai_compatible_translator(slint::SharedString(openAiCompatibleChoice()));
+    window->set_openai_model_placeholder(
+        slint::SharedString(TranslationSettings::s_openAiModelPlaceholder)
+    );
+    if (m_settings.translation.missingRequiredOpenAiFields()) {
+        window->set_openai_validation_error(
+            slint::SharedString(TranslationSettings::s_openAiFieldsRequired)
+        );
+    }
     window->set_fonts(std::make_shared<slint::VectorModel<FontChoice>>(fontChoices()));
     window->set_themes(std::make_shared<slint::VectorModel<ThemeChoice>>(themeChoices()));
     window->set_s(settingsToForm(m_settings));
@@ -299,6 +307,14 @@ void AppWindow::closeSettingsWindow() {
 
 void AppWindow::onSettingsFormChanged(const UiSettings& form) {
     Settings edited = formToSettings(form, m_settings);
+    const bool missingFields = edited.translation.missingRequiredOpenAiFields();
+    (*m_settingsWindow)
+        ->set_openai_validation_error(
+            slint::SharedString(missingFields ? TranslationSettings::s_openAiFieldsRequired : "")
+        );
+    if (missingFields) {
+        edited.translation = m_settings.translation;
+    }
     if (edited != m_settings && m_settingsEditedHandler) {
         m_settingsEditedHandler(edited); // App applies them, which calls applySettings()
     }

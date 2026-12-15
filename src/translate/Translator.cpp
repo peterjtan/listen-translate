@@ -13,6 +13,9 @@ std::unique_ptr<Translator> createTranslator(const TranslationSettings& settings
         return std::make_unique<GoogleTranslator>(settings.googleApiKey);
 
     case TranslatorEngine::OpenAiCompatible:
+        if (settings.missingRequiredOpenAiFields()) {
+            return nullptr;
+        }
         return std::make_unique<OpenAiCompatibleTranslator>(
             settings.openAiBaseUrl,
             settings.openAiModel,

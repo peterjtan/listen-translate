@@ -4,7 +4,7 @@
 // button is released, text boxes when Enter is pressed or they lose focus, and everything else
 // (checkboxes, dropdowns, number boxes) immediately.
 
-import { Button, CheckBox, ComboBox, ScrollView, SpinBox, TabWidget, VerticalBox } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, Palette, ScrollView, SpinBox, TabWidget, VerticalBox } from "std-widgets.slint";
 import { UiSettings } from "ui_settings.slint";
 import { Row, SliderSetting, TextSetting } from "setting_rows.slint";
 import { FontChoice, ThemeChoice } from "appearance_choices.slint";
@@ -20,6 +20,8 @@ export component SettingsWindow inherits Window {
     in property <[string]> translators;
     // Shows the OpenAI-compatible fields when this provider is selected.
     in property <string> openai-compatible-translator;
+    in property <string> openai-model-placeholder;
+    in property <string> openai-validation-error;
     // The fonts and color presets the Appearance tab offers.
     in property <[FontChoice]> fonts;
     in property <[ThemeChoice]> themes;
@@ -296,11 +298,17 @@ export component SettingsWindow inherits Window {
                         }
                         TextSetting {
                             label: "Model";
+                            placeholder: root.openai-model-placeholder;
                             value: root.s.openai-model;
                             committed(text) => {
                                 root.s.openai-model = text;
                                 root.apply-now();
                             }
+                        }
+                        if root.openai-validation-error != "": Text {
+                            text: root.openai-validation-error;
+                            color: Palette.color-scheme == ColorScheme.dark ? #ff9c9c : #b42318;
+                            wrap: word-wrap;
                         }
                         TextSetting {
                             label: "Request fields (JSON)";

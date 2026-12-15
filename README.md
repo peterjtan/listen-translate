@@ -145,9 +145,8 @@ translation already on screen and asks the model to keep its wording, and the ap
 of a line as first shown, so a line grows instead of being rephrased on every update. With
 `SPDLOG_LEVEL=debug` the log reports how much shown translation text was still replaced
 ("Translation flicker"). It works with OpenAI and
-any provider offering the Responses API. Enter the provider's API base URL in **Base URL**, for
-example `https://api.openai.com/v1` for OpenAI, and leave **API key** empty for a server that
-needs none.
+any provider offering the Responses API. **Base URL**, **API key**, and **Model** are required.
+Enter the model name your provider supports. The Model field shows `gpt-6-luna` as an example.
 
 **Request fields (JSON)** are added to every request, as the provider documents them, for
 example `{"temperature": 0.2}`. They can't replace `model`, `instructions`, `input` or `stream`.

@@ -37,7 +37,7 @@ class Translator {
     ) = 0;
 };
 
-// Creates the translator chosen in the settings, or nullptr when translation is turned off.
+// Returns nullptr if translation is off or the provider needs more settings.
 std::unique_ptr<Translator> createTranslator(const TranslationSettings& settings);
 
 // A short explanation of a failed translation request for the user, based on the HTTP status
