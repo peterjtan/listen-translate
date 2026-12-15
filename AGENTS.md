@@ -227,6 +227,10 @@ zh-CN, replaying 60 s of `tests/assets/two_cities.wav` in real time.
   changes no better than a word's position: holding back words that end within 0.1 s of the
   audio end held back 111 words to catch 26 later changes (Small), "the last word" 67 to catch
   27. Measured on `two_cities.wav`. Revisit only once #247 is fixed.
+- **Skip digital silence** after feeding two seconds of zeros so Moonshine can finish the
+  last line. Skip only all-zero buffers. When sound resumes, take the skipped sample count
+  modulo the 512-sample VAD hop and feed that remainder first to preserve VAD frame
+  alignment. Capture and its polling interval stay active.
 - The caption stabilizer (`src/Stabilizer.*`) follows Google's research on stable live
   translation; see `docs/stabilizer.md` and the end-to-end test's erasure numbers before
   changing it.

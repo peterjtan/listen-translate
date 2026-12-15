@@ -6,6 +6,7 @@
 #include "Settings.h"
 #include "asr/SpeechRecognizer.h"
 
+#include <cstddef>
 #include <moonshine-cpp.h>
 #include <string>
 
@@ -27,4 +28,8 @@ class MoonshineRecognizer : public SpeechRecognizer {
     // is closed before the transcriber it belongs to.
     moonshine::Transcriber m_transcriber;
     moonshine::Stream m_stream;
+    // Counts of consecutive silent samples, reset when sound resumes.
+    std::size_t m_silenceSent = 0;
+    std::size_t m_silenceSkipped = 0;
+    bool m_hasNewAudio = false;
 };

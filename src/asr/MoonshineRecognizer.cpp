@@ -1,5 +1,6 @@
 #include "asr/MoonshineRecognizer.h"
 
+#include <algorithm>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <spdlog/spdlog.h>
@@ -38,11 +39,40 @@ MoonshineRecognizer::MoonshineRecognizer(const std::string& modelDir, MoonshineM
 }
 
 void MoonshineRecognizer::addAudio(const std::vector<float>& samples) {
-    // 16 kHz is Moonshine's native rate, so it doesn't need to resample.
-    m_stream.addAudio(samples, 16000);
+    constexpr int sampleRate = 16'000;
+    if (samples.empty()) {
+        return;
+    }
+
+    const bool silent = std::ranges::all_of(samples, [](float sample) {
+        return sample == 0.0f;
+    });
+    if (silent) {
+        // Give Moonshine two seconds of silence to finish the last caption.
+        if (m_silenceSent >= 2 * sampleRate) {
+            m_silenceSkipped += samples.size();
+            return;
+        }
+        m_silenceSent += samples.size();
+    } else {
+        // When sound resumes, take the skipped sample count modulo the 512-sample VAD hop and feed
+        // that remainder first to preserve VAD frame alignment.
+        const auto padding = m_silenceSkipped % 512;
+        if (padding != 0) {
+            m_stream.addAudio(std::vector<float>(padding), sampleRate);
+        }
+        m_silenceSent = 0;
+        m_silenceSkipped = 0;
+    }
+
+    m_stream.addAudio(samples, sampleRate);
+    m_hasNewAudio = true;
 }
 
 std::vector<Segment> MoonshineRecognizer::poll() {
+    if (!m_hasNewAudio) {
+        return {};
+    }
     // Moonshine re-analyzes once at least 200 ms of new audio has arrived; in between it returns
     // the previous transcript with no lines marked as changed. We don't force more frequent
     // analysis (FLAG_FORCE_UPDATE): guesses made from tiny slivers of new audio are noticeably
@@ -53,6 +83,7 @@ std::vector<Segment> MoonshineRecognizer::poll() {
     } catch (const moonshine::MoonshineException& error) {
         throw std::runtime_error(std::string("Moonshine transcription failed: ") + error.what());
     }
+    m_hasNewAudio = false;
 
     std::vector<Segment> changedSegments;
     const moonshine::TranscriptLine* previousLine = nullptr;
