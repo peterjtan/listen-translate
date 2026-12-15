@@ -189,8 +189,9 @@ quitting waits for in-flight requests.
 **Request fields (JSON)** are added to every request, as the provider documents them, for
 example `{"temperature": 0.2}`. The app controls `model`, `instructions`, `input`, `stream`
 and the response format.
-The default, `{"reasoning": {"effort": "none"}, "store": false}`, turns off the model's
-thinking, which would delay captions; remove `reasoning` for a model that doesn't accept it.
+The default is `{"reasoning": {"effort": "none"}, "store": false, "temperature": 0}`.
+It disables reasoning for faster captions and sets a low sampling temperature for more
+consistent wording. Remove `reasoning` or `temperature` if your model rejects either field.
 
 Requests put the translation prompt in a `developer` message before the caption. The built-in
 prompt is shorter than OpenAI's 1,024-token minimum cacheable prefix for GPT-5.6 and later.

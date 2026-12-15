@@ -101,7 +101,11 @@ struct TranslationSettings {
     // Remove "reasoning" for models that don't accept it.
     // (Named differently from the earlier Chat Completions fields, whose "reasoning_effort"
     // the Responses API rejects, so old settings files start from this default.)
-    nlohmann::json openAiResponsesFields = {{"reasoning", {{"effort", "none"}}}, {"store", false}};
+    nlohmann::json openAiResponsesFields = {
+        {"reasoning", {{"effort", "none"}}},
+        {"store", false},
+        {"temperature", 0},
+    };
 
     bool missingRequiredOpenAiFields() const;
     bool operator==(const TranslationSettings& other) const = default;

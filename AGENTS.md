@@ -143,7 +143,8 @@ zh-CN, replaying 60 s of `tests/assets/two_cities.wav` in real time.
   invalid, retry once for a complete translation within the original deadline. Replacements for
   existing text appear after the answer finishes. Ignore streamed commentary items.
 - Users can add provider-specific request fields as JSON in the settings
-  (`openAiResponsesFields`, default `{"reasoning": {"effort": "none"}, "store": false}`). They
+  (`openAiResponsesFields`, default
+  `{"reasoning": {"effort": "none"}, "store": false, "temperature": 0}`). They
   can't replace `model`, `instructions`, `input`, `stream` or `text.format`.
 
 **Word lookup (`src/dictionary/`)**
