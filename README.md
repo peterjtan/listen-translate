@@ -232,7 +232,7 @@ TEST_SECONDS=180 QUIET=1` (`QUIET` hides the caption-by-caption output).
 | `src/dictionary/` | Word lookup: `WordLookup` (background thread: entry, translation, recordings), `DictionaryServices` (dictionaryapi.dev entries and Google Translate's speech), `DictionaryEntry` (what the card shows) |
 | `src/audio/SoundPlayer.*` | Plays a spoken word (MP3) with miniaudio |
 | `ui/listen_translate_ui.slint` | UI entry point: re-exports the windows and structs C++ uses; compiled (with everything it imports) to `listen_translate_ui.h` at build time |
-| `ui/application_window.slint` | Shared window base with the macOS app menu |
+| `ui/platform_window_generic.slint`, `ui/platform_window_mac.slint` | Plain Slint window and the macOS window with the app menu |
 | `ui/overlay/` | Caption window (`overlay.slint`) and its parts: clickable words, icon buttons, problem banner, caption line structs |
 | `ui/dictionary/` | Dictionary window (`dictionary_window.slint`), pronunciation buttons, entry structs |
 | `ui/settings/` | Settings window (`settings_window.slint`), its row components, font and theme pickers, and the settings struct |

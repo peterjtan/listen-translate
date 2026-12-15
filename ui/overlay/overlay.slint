@@ -3,10 +3,10 @@ import { CaptionWordView } from "caption_word_view.slint";
 import { Icons } from "../icons/icons.slint";
 import { IconButton } from "icon_button.slint";
 import { ProblemBanner } from "problem_banner.slint";
-import { ApplicationWindow } from "../application_window.slint";
+import { PlatformWindow } from "@platform-window";
 
 // The always-on-top "lyrics" window.
-export component Overlay inherits ApplicationWindow {
+export component Overlay inherits PlatformWindow {
     in property <[CaptionLine]> lines;
     in property <string> status;
     in property <bool> paused;

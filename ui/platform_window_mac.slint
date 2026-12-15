@@ -1,7 +1,7 @@
-export component ApplicationWindow inherits Window {
+component MacPlatformWindow inherits Window {
     callback settings-requested();
 
-    if Platform.os == OperatingSystemType.macos: MenuBar {
+    MenuBar {
         Menu {
             title: "Listen Translate";
             MenuItem {
@@ -12,3 +12,5 @@ export component ApplicationWindow inherits Window {
         }
     }
 }
+
+export { MacPlatformWindow as PlatformWindow }

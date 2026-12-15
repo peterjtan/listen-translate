@@ -103,8 +103,18 @@ if(APPLE)
     )
 endif()
 
-# Compiles ui/listen_translate_ui.slint into a C++ header (listen_translate_ui.h) with typed window classes, in namespace `ui`.
-slint_target_sources(listen_translate_core ui/listen_translate_ui.slint NAMESPACE ui EDITION 1.19)
+# Only macOS needs the application menu. On Windows, a MenuBar also disables transparency.
+set(PLATFORM_WINDOW "${CMAKE_CURRENT_SOURCE_DIR}/ui/platform_window_generic.slint")
+if(APPLE)
+    set(PLATFORM_WINDOW "${CMAKE_CURRENT_SOURCE_DIR}/ui/platform_window_mac.slint")
+endif()
+
+# Compiles the Slint UI into typed C++ window classes in namespace `ui`.
+slint_target_sources(listen_translate_core ui/listen_translate_ui.slint
+    NAMESPACE ui
+    EDITION 1.19
+    LIBRARY_PATHS "platform-window=${PLATFORM_WINDOW}"
+)
 # Build UI images into the executable. Slint's desktop default refers to them by
 # their absolute path on the build machine, which breaks as soon as the app is moved.
 set_property(TARGET listen_translate_core PROPERTY SLINT_EMBED_RESOURCES embed-files)

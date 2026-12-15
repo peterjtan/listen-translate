@@ -11,9 +11,9 @@ import { FontChoice, ThemeChoice } from "appearance_choices.slint";
 import { FontOption } from "font_option.slint";
 import { ThemeTile } from "theme_tile.slint";
 import { Icons } from "../icons/icons.slint";
-import { ApplicationWindow } from "../application_window.slint";
+import { PlatformWindow } from "@platform-window";
 
-export component SettingsWindow inherits ApplicationWindow {
+export component SettingsWindow inherits PlatformWindow {
     callback open-settings <=> root.settings-requested;
     // The settings being edited. Changes are reported through `apply`.
     in-out property <UiSettings> s;

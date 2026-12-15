@@ -3,12 +3,12 @@ import { DictionaryDefinition, DictionaryPronunciation, DictionarySense } from "
 import { PronunciationChip } from "pronunciation_chip.slint";
 import { IconButton } from "../overlay/icon_button.slint";
 import { Icons } from "../icons/icons.slint";
-import { ApplicationWindow } from "../application_window.slint";
+import { PlatformWindow } from "@platform-window";
 
 // The dictionary card for a word clicked in the captions: pronunciations (US/UK with their
 // recordings), the word in the target language, then definitions by part of speech. Floats above other windows like the captions; drag the header to move it, Escape or
 // the × closes it.
-export component DictionaryWindow inherits ApplicationWindow {
+export component DictionaryWindow inherits PlatformWindow {
     callback open-settings <=> root.settings-requested;
     in property <string> word;
     in property <[DictionaryPronunciation]> pronunciations;
