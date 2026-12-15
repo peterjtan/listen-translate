@@ -134,10 +134,12 @@ zh-CN, replaying 60 s of `tests/assets/two_cities.wav` in real time.
   speech; idle threads cost nothing. An event loop (libcurl multi) was considered and rejected:
   liboai has no API for it, and it would add a lot of code for no measured gain.
 - `TranslationWorker` runs up to 3 requests at once, skips requests that are outdated before
-  they start, and drops results older than the one on screen. OpenAI Compatible uses structured
-  edits for every request. The first answer streams as text. An extension separated by sentence
-  punctuation can stream an append to a completed translation. A correction or shorter
-  caption receives a complete replacement.
+  they start, and drops results older than the one on screen. OpenAI Compatible streams plain
+  text for the first answer. An extension separated by sentence punctuation can stream an
+  append to a completed translation. The prompt asks for an edit marker (`=` for a complete
+  translation, or `+` for a suffix where allowed). If an append was allowed and the edit is
+  invalid, retry once for a complete translation within the original deadline. Replacements for
+  existing text appear after the answer finishes. Ignore streamed commentary items.
 - Users can add provider-specific request fields as JSON in the settings
   (`openAiResponsesFields`, default `{"reasoning": {"effort": "none"}, "store": false}`). They
   can't replace `model`, `instructions`, `input`, `stream` or `text.format`.
