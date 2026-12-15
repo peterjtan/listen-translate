@@ -23,6 +23,8 @@ permissions:
 jobs:
   build:
     runs-on: ${{ matrix.os }}
+    env:
+      SCCACHE_GHA_ENABLED: "true"
     strategy:
       fail-fast: false
       matrix:
@@ -43,6 +45,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up sccache
+        uses: mozilla-actions/sccache-action@v0.0.11
+
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
@@ -60,8 +65,19 @@ jobs:
         shell: pwsh
         run: ./.github/scripts/setup-windows.ps1
 
+      - name: Cache downloaded CMake dependencies
+        uses: actions/cache@v6
+        with:
+          path: cmake-cache
+          key: cmake-${{ runner.os }}-${{ matrix.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}
+          restore-keys: |
+            cmake-${{ runner.os }}-${{ matrix.os }}-
+
       - name: Configure CMake
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+        run: >-
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_C_COMPILER_LAUNCHER=sccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
 
       - name: Build
         # --parallel without a number lets ninja use every core on each runner.
