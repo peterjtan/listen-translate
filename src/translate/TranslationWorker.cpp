@@ -12,6 +12,7 @@ namespace {
 // How many translation requests may run at the same time. Requests take about as long as the
 // model needs to answer (often 0.5 s or more), while captions change every ~100 ms.
 constexpr int s_maxRequestsInFlight = 3;
+constexpr std::size_t s_contextCaptions = 5;
 
 } // namespace
 
@@ -70,12 +71,18 @@ void TranslationWorker::submit(const Caption& caption) {
         .isFinal = caption.isFinal,
         .queuedAt = now,
         .line = line,
+        .previousCaptions = m_recentCaptions,
     };
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         line->latestQueuedRequest = request.requestNumber;
     }
     if (caption.isFinal) {
+        if (m_recentCaptions.size() == s_contextCaptions) {
+            m_recentCaptions.erase(m_recentCaptions.begin());
+        }
+        m_recentCaptions.push_back(request.text);
+
         // A new speech segment can leave an earlier line without a final update.
         m_openLines.erase(m_openLines.begin(), m_openLines.upper_bound(caption.id));
     } else {
@@ -121,6 +128,7 @@ void TranslationWorker::translate(const Request& request) {
         context = request.line->shown;
         streamBase = request.line->shownRequest;
     }
+    context.previousCaptions = request.previousCaptions;
 
     const auto onUpdate = [&](std::string_view text) {
         if (!firstTextAt) {

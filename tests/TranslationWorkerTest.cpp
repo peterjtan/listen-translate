@@ -33,6 +33,10 @@ class FakeTranslator : public Translator {
         {
             std::lock_guard<std::mutex> lock(m_mutex);
             m_shownTranslations[text] = shown.translation;
+            m_previousCaptions[text].assign(
+                shown.previousCaptions.begin(),
+                shown.previousCaptions.end()
+            );
             m_requested.notify_all();
         }
         const std::string& answer = m_answers.at(text);
@@ -62,6 +66,11 @@ class FakeTranslator : public Translator {
         return m_shownTranslations[text];
     }
 
+    std::vector<std::string> previousCaptionsFor(const std::string& text) {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        return m_previousCaptions.at(text);
+    }
+
     bool waitForRequest(const std::string& text, const std::string& context) {
         std::unique_lock<std::mutex> lock(m_mutex);
         return m_requested.wait_for(lock, std::chrono::seconds(5), [&]() {
@@ -74,6 +83,7 @@ class FakeTranslator : public Translator {
     std::map<std::string, std::string> m_answers;
     std::mutex m_mutex;
     std::map<std::string, std::string> m_shownTranslations;
+    std::map<std::string, std::vector<std::string>> m_previousCaptions;
 };
 
 // Records every translation shown, and lets the test wait for a particular one.
@@ -108,6 +118,50 @@ class RecordingListener : public PipelineListener {
 };
 
 } // namespace
+
+TEST(TranslationWorker, SendsOnlyTheFivePreviousFinalizedCaptions) {
+    TranslationSettings settings;
+    settings.engine = TranslatorEngine::OpenAiCompatible;
+    settings.translatePartials = true;
+    RecordingListener listener;
+    auto translator = std::make_unique<FakeTranslator>(std::map<std::string, std::string>{
+        {"First.", "uno"},
+        {"Second.", "dos"},
+        {"Third.", "tres"},
+        {"Fourth.", "cuatro"},
+        {"Fifth.", "cinco"},
+        {"Sixth.", "seis"},
+        {"Seventh", "siete"},
+        {"Seventh sentence.", "séptima frase"},
+    });
+    auto& fake = *translator;
+    TranslationWorker worker(std::move(translator), settings, "en", 1, listener);
+    worker.submit(Caption{.id = 1, .stable = "First.", .isFinal = true});
+    ASSERT_TRUE(listener.waitFor("uno"));
+    worker.submit(Caption{.id = 2, .stable = "Second.", .isFinal = true});
+    ASSERT_TRUE(listener.waitFor("dos"));
+    worker.submit(Caption{.id = 3, .stable = "Third.", .isFinal = true});
+    ASSERT_TRUE(listener.waitFor("tres"));
+    worker.submit(Caption{.id = 4, .stable = "Fourth.", .isFinal = true});
+    ASSERT_TRUE(listener.waitFor("cuatro"));
+    worker.submit(Caption{.id = 5, .stable = "Fifth.", .isFinal = true});
+    ASSERT_TRUE(listener.waitFor("cinco"));
+    worker.submit(Caption{.id = 6, .stable = "Sixth.", .isFinal = true});
+    ASSERT_TRUE(listener.waitFor("seis"));
+    worker.submit(Caption{.id = 7, .stable = "Seventh"});
+    ASSERT_TRUE(listener.waitFor("siete"));
+    worker.submit(Caption{.id = 7, .stable = "Seventh sentence.", .isFinal = true});
+    ASSERT_TRUE(listener.waitFor("séptima frase"));
+
+    EXPECT_TRUE(fake.previousCaptionsFor("First.").empty());
+    EXPECT_EQ(
+        fake.previousCaptionsFor("Sixth."),
+        (std::vector<std::string>{"First.", "Second.", "Third.", "Fourth.", "Fifth."})
+    );
+    const std::vector<std::string> previous{"Second.", "Third.", "Fourth.", "Fifth.", "Sixth."};
+    EXPECT_EQ(fake.previousCaptionsFor("Seventh"), previous);
+    EXPECT_EQ(fake.previousCaptionsFor("Seventh sentence."), previous);
+}
 
 TEST(TranslationWorker, ShowsACompleteReplacement) {
     TranslationSettings settings;

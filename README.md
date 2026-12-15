@@ -174,7 +174,8 @@ For translation, **OpenAI Compatible** streams captions through the OpenAI Respo
 (`POST <base URL>/responses`). The prompt asks the model to preserve the wording on screen
 where it still fits. The first translation streams as plain text. For a new clause after a
 completed translation, the model can send just the new words as an append. A complete
-replacement appears in one update. With
+replacement appears in one update. The five most recent finalized source captions provide
+context for terminology and references. With
 `SPDLOG_LEVEL=debug` the log reports how much shown translation text was still replaced
 ("Translation flicker"). It works with OpenAI and
 any provider offering the Responses API. **Base URL**, **API key**, and **Model** are required.

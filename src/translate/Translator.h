@@ -8,6 +8,7 @@
 
 #include <functional>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -23,13 +24,15 @@ class Translator {
         std::string source;
         std::string translation;
         bool complete = false;
+        std::span<const std::string> previousCaptions{};
     };
 
     virtual ~Translator() = default;
 
     // Translates `text` from the `source` language into the `target` language. May be called
     // from several threads at once.
-    // The context holds the source and translation currently displayed for this caption.
+    // The context holds the source and translation on screen and any earlier finalized captions.
+    // The history is valid for the duration of this call.
     // Returns the complete translation, without surrounding spaces.
     // Throws UserFacingError (Problems.h) on failure.
     virtual std::string translate(

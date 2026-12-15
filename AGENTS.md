@@ -111,6 +111,8 @@ zh-CN, replaying 60 s of `tests/assets/two_cities.wav` in real time.
   wrong** (without that, mistranslations of misheard words stayed to the end of the line). It
   also forbids ellipses: the model marked unfinished captions with "……" and then kept it as part
   of the shown translation.
+- OpenAI-compatible caption requests also send up to five earlier finalized source captions
+  for terminology and references. Keep tentative words and the current line out of this history.
 - **Allow the model to revise the opening** (owner decision). Keep wording guidance in the
   prompt. An earlier version rejected one answer that changed the opening. Before switching
   to locked words only, that reduced opening rewrites from 34–60 to 12–31 per video on two

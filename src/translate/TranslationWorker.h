@@ -59,6 +59,7 @@ class TranslationWorker {
         bool isFinal;
         Clock::time_point queuedAt;
         std::shared_ptr<LineState> line;
+        std::vector<std::string> previousCaptions;
     };
 
     void run();
@@ -78,6 +79,7 @@ class TranslationWorker {
 
     // Only submit() uses the map. Each queued or running request keeps its line alive.
     std::map<uint64_t, std::shared_ptr<LineState>> m_openLines;
+    std::vector<std::string> m_recentCaptions; // Only submit() updates the history.
     uint64_t m_nextRequestNumber = 1;
 
     std::mutex m_mutex; // Protects shared line state and the erasure counter.
