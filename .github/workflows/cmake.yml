@@ -89,7 +89,6 @@ jobs:
 
       - name: Package macOS app
         if: runner.os == 'macOS'
-        working-directory: build/bin
         run: |
           archive=listen-translate-macos-arm64.zip
           zip -ry "build/$archive" "build/bin/Listen Translate.app"
