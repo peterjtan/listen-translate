@@ -76,7 +76,7 @@ jobs:
         working-directory: build/bin
         run: |
           archive=listen-translate-macos-arm64.zip
-          zip -ry "build/$archive" "Listen Translate.app"
+          zip -ry "build/$archive" "build/bin/Listen Translate.app"
           echo "APP_ARCHIVE=build/$archive" >> "$GITHUB_ENV"
 
       - name: Package Windows app
