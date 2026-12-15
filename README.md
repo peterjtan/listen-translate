@@ -17,6 +17,24 @@ semi-transparent "lyrics" window. C++20, with a Slint UI and on-device speech re
 Platforms: macOS 14.2+ and Windows (x64 and ARM64; tested). Linux builds and passes the unit
 tests in CI, but the app itself hasn't been run there yet.
 
+<p align="center">
+  <img src="docs/demo.gif" alt="Demo of the caption overlay showing English captions and Spanish translations">
+</p>
+
+Captured from the app on macOS with scripted captions and translations.
+[View a still screenshot](docs/demo.png).
+
+## Download
+
+Sign in to GitHub, open the latest successful [CMake CI run on main](https://github.com/peterjtan/listen-translate/actions/workflows/cmake.yml?query=branch%3Amain),
+and choose your platform under **Artifacts**. Builds are available for macOS (Apple silicon),
+Windows (x64 and ARM64), and Linux (x64). Extract the entire archive before running the app.
+These are CI builds and are subject to GitHub's artifact retention period. The macOS build
+is not notarized.
+
+On Windows, install the [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/)
+if the runtime is missing. The Linux build targets the Ubuntu version used by CI.
+
 ## Build & run
 
 ### Windows (x64 and ARM64)

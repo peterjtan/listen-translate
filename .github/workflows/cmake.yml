@@ -70,3 +70,36 @@ jobs:
 
       - name: Test
         run: ctest --test-dir build --output-on-failure --no-tests=error
+
+      - name: Package macOS app
+        if: runner.os == 'macOS'
+        working-directory: build/bin
+        run: |
+          archive=listen-translate-macos-arm64.zip
+          zip -ry "build/$archive" "Listen Translate.app"
+          echo "APP_ARCHIVE=build/$archive" >> "$GITHUB_ENV"
+
+      - name: Package Windows app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          TARGET_ARCH: ${{ matrix.msvc-arch }}
+        run: |
+          $archive = "build/listen-translate-windows-$env:TARGET_ARCH.zip"
+          $files = @('build/bin/listen-translate.exe', 'build/bin/slint_cpp.dll', 'build/bin/onnxruntime.dll')
+          Compress-Archive -LiteralPath $files -DestinationPath $archive
+          "APP_ARCHIVE=$archive" >> $env:GITHUB_ENV
+
+      - name: Package Linux app
+        if: runner.os == 'Linux'
+        run: |
+          archive=listen-translate-linux-x64.tar.gz
+          tar -czf "build/$archive" -C build/bin listen-translate libslint_cpp.so libmoonshine.so libonnxruntime.so.1
+          echo "APP_ARCHIVE=build/$archive" >> "$GITHUB_ENV"
+
+      - name: Upload app
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ env.APP_ARCHIVE }}
+          archive: false
+          if-no-files-found: error
