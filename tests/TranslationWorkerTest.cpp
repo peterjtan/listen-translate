@@ -21,23 +21,26 @@ class FakeTranslator : public Translator {
     }
 
     // Tests can control when a particular response arrives.
-    std::function<void(const std::string&, const TextDelta&)> streamAnswer;
+    std::function<void(const std::string&, const TextUpdate&)> streamAnswer;
 
     std::string translate(
         const std::string& text,
         const std::string&,
         const std::string&,
-        const std::string& shownTranslation,
-        const TextDelta& onDelta
+        const CaptionContext& shown,
+        const TextUpdate& onUpdate
     ) override {
         {
             std::lock_guard<std::mutex> lock(m_mutex);
-            m_shownTranslations[text] = shownTranslation;
+            m_shownTranslations[text] = shown.translation;
             m_requested.notify_all();
         }
         const std::string& answer = m_answers.at(text);
         if (streamAnswer) {
-            streamAnswer(answer, onDelta);
+            streamAnswer(answer, onUpdate);
+            return answer;
+        }
+        if (!shown.translation.empty()) {
             return answer;
         }
         size_t start = 0;
@@ -47,7 +50,7 @@ class FakeTranslator : public Translator {
                    (static_cast<unsigned char>(answer[end]) & 0xC0) == 0x80) {
                 end++; // continuation byte of the same character
             }
-            onDelta(std::string_view(answer).substr(start, end - start));
+            onUpdate(std::string_view(answer).substr(0, end));
             start = end;
         }
         return answer;
@@ -106,7 +109,7 @@ class RecordingListener : public PipelineListener {
 
 } // namespace
 
-TEST(TranslationWorker, WaitsForANewStreamToCatchUp) {
+TEST(TranslationWorker, ShowsACompleteReplacement) {
     TranslationSettings settings;
     settings.translatePartials = true;
     settings.partialDebounceMs = 0;
@@ -127,9 +130,10 @@ TEST(TranslationWorker, WaitsForANewStreamToCatchUp) {
     worker.submit(Caption{.id = 7, .stable = "good morning everyone"});
     ASSERT_TRUE(listener.waitFor("buenos días a todos"));
 
-    // The second request streams from nothing too, but the line must not drop back to "b",
-    // "bu", ...: every update only adds to the one before.
+    // The first answer streams, then the replacement appears in a single update.
     const std::vector<std::string> shown = listener.shown();
+    ASSERT_GE(shown.size(), 2);
+    EXPECT_EQ(shown[shown.size() - 2], "buenos días");
     for (size_t index = 1; index < shown.size(); index++) {
         EXPECT_TRUE(shown[index].starts_with(shown[index - 1]))
             << "\"" << shown[index - 1] << "\" was replaced by \"" << shown[index] << "\"";
@@ -172,12 +176,11 @@ TEST(TranslationWorker, AnOlderAnswerThatArrivesLateIsNotShown) {
         {"good morning", "A much longer outdated answer"},
         {"good morning everyone", "Buenos días"},
     });
-    translator->streamAnswer = [&](const std::string& answer, const Translator::TextDelta& send) {
+    translator->streamAnswer = [&](const std::string& answer, const Translator::TextUpdate& send) {
         if (answer == "Buenos días") {
             send(answer);
             return;
         }
-        // Make the old answer long enough to pass the stream length check.
         EXPECT_TRUE(listener.waitFor("Buenos días"));
         send(answer);
         olderStreamed.set_value();
@@ -190,6 +193,36 @@ TEST(TranslationWorker, AnOlderAnswerThatArrivesLateIsNotShown) {
     const auto timeout = std::chrono::seconds(5);
     ASSERT_EQ(olderStreamed.get_future().wait_for(timeout), std::future_status::ready);
     EXPECT_EQ(listener.shown(), std::vector<std::string>{"Buenos días"});
+}
+
+TEST(TranslationWorker, KeepsTheDisplayedLineIfAnotherInitialStreamStarts) {
+    TranslationSettings settings;
+    settings.translatePartials = true;
+    settings.partialDebounceMs = 0;
+    RecordingListener listener;
+    std::promise<void> nextStarted;
+    auto next = nextStarted.get_future();
+    auto translator = std::make_unique<FakeTranslator>(std::map<std::string, std::string>{
+        {"good morning", "Buenos días"},
+        {"good morning everyone", "Buenos días a todos"},
+    });
+    translator->streamAnswer = [&](const std::string& answer, const Translator::TextUpdate& send) {
+        if (answer == "Buenos días") {
+            EXPECT_EQ(next.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+            send(answer);
+        } else {
+            nextStarted.set_value();
+            EXPECT_TRUE(listener.waitFor("Buenos días"));
+            send("B");
+        }
+    };
+    auto& fake = *translator;
+    TranslationWorker worker(std::move(translator), settings, "en", 1, listener);
+    worker.submit(Caption{.id = 7, .stable = "good morning"});
+    ASSERT_TRUE(fake.waitForRequest("good morning", ""));
+    worker.submit(Caption{.id = 7, .stable = "good morning everyone", .isFinal = true});
+    ASSERT_TRUE(listener.waitFor("Buenos días a todos"));
+    EXPECT_EQ(listener.shown(), (std::vector<std::string>{"Buenos días", "Buenos días a todos"}));
 }
 
 TEST(TranslationWorker, SendsTheShownTranslationWithTheNextRequestForTheLine) {
@@ -213,7 +246,7 @@ TEST(TranslationWorker, SendsTheShownTranslationWithTheNextRequestForTheLine) {
     EXPECT_EQ(fake.shownTranslationFor("good morning everyone"), "buenos días");
 }
 
-TEST(TranslationWorker, OmitsPreviousTranslationWhenTheCaptionShrinks) {
+TEST(TranslationWorker, PassesPreviousTranslationWhenTheCaptionShrinks) {
     TranslationSettings settings;
     settings.translatePartials = true;
     settings.partialDebounceMs = 0;
@@ -230,7 +263,7 @@ TEST(TranslationWorker, OmitsPreviousTranslationWhenTheCaptionShrinks) {
     worker.submit(Caption{.id = 7, .stable = "Good morning.", .isFinal = true});
     ASSERT_TRUE(listener.waitFor("Buenos días."));
 
-    EXPECT_EQ(fake.shownTranslationFor("Good morning."), "");
+    EXPECT_EQ(fake.shownTranslationFor("Good morning."), "Buenos días. Cómo están");
 }
 
 TEST(TranslationWorker, ShowsRewrittenOpeningsWhileTheCaptionIsStillGrowing) {

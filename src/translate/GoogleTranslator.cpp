@@ -14,8 +14,8 @@ std::string GoogleTranslator::translate(
     const std::string& text,
     const std::string& source,
     const std::string& target,
-    const std::string&, // Google gives one fixed translation per text anyway
-    const TextDelta&    // and answers in one piece
+    const CaptionContext&,
+    const TextUpdate&
 ) {
     nlohmann::json requestBody = {
         {"q", text},

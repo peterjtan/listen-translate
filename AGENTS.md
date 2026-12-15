@@ -88,6 +88,9 @@ zh-CN, replaying 60 s of `tests/assets/two_cities.wav` in real time.
   `netimpl::Session` with liboai's `SseParser`, because `Responses::create_stream` opens a new
   connection per request (about 65 ms more each, up to 150 ms). Google keeps a `cpr::Session` per
   thread for the same reason.
+- OpenAI requests have a 15 s deadline from connection setup through the end of the stream.
+  A 5 s deadline cut off streams that took 7.5–10.4 s to complete in a live probe. Pausing and
+  quitting wait for in-flight requests.
 - liboai keeps **one API key for the whole process**, and refuses a per-request
   `Authorization` header. `App` sets it (`setOpenAiApiKey`) on the UI thread while no request
   is running: in its constructor, and in `applySettings` after stopping the old pipeline and
@@ -102,8 +105,7 @@ zh-CN, replaying 60 s of `tests/assets/two_cities.wav` in real time.
   0.35–0.66; but the median wait until a word's correct translation shows 400–530 → 870–920 ms
   (p90 about the same, 0.9–1.4 s). Debounce 1000 ms saved more requests (46–48) with a lower
   median (770–820 ms) but a worse p90 (1.5 s), and still translated misheard words (35–37%).
-- When the caption shrinks, omit the previous translation to avoid carrying over words from
-  the next line. Otherwise send the **current line** plus the **translation currently shown**, with
+- Send the **current line** with the **source and translation currently shown**, with
   instructions to keep that wording where it still fits (without it every shown character was
   rewritten about twice per line), and to follow the caption when it **corrects words heard
   wrong** (without that, mistranslations of misheard words stayed to the end of the line). It
@@ -132,13 +134,13 @@ zh-CN, replaying 60 s of `tests/assets/two_cities.wav` in real time.
   speech; idle threads cost nothing. An event loop (libcurl multi) was considered and rejected:
   liboai has no API for it, and it would add a lot of code for no measured gain.
 - `TranslationWorker` runs up to 3 requests at once, skips requests that are outdated before
-  they start, never shows an answer older than the one on screen, and only replaces a line's
-  translation once the new one has caught up (no shrink-and-regrow).
-- Known open problem: the model re-types a line's whole translation on every update, so delay
-  grows with line length (a 94-character line took ~460 ms more after its first text).
+  they start, and drops results older than the one on screen. OpenAI Compatible uses structured
+  edits for every request. The first answer streams as text. An extension separated by sentence
+  punctuation can stream an append to a completed translation. A correction or shorter
+  caption receives a complete replacement.
 - Users can add provider-specific request fields as JSON in the settings
   (`openAiResponsesFields`, default `{"reasoning": {"effort": "none"}, "store": false}`). They
-  can't replace `model`, `instructions`, `input` or `stream`.
+  can't replace `model`, `instructions`, `input`, `stream` or `text.format`.
 
 **Word lookup (`src/dictionary/`)**
 - Clicking a caption word shows an entry from the **Free Dictionary API** (dictionaryapi.dev,

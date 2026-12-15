@@ -114,32 +114,28 @@ bool TranslationWorker::hasNewerRequest(const Request& request) {
 void TranslationWorker::translate(const Request& request) {
     const Clock::time_point startedAt = Clock::now();
     std::optional<Clock::time_point> firstTextAt;
-    std::string received;
-    const auto onDelta = [&](std::string_view delta) {
+    Translator::CaptionContext context;
+    uint64_t streamBase;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        context = request.line->shown;
+        streamBase = request.line->shownRequest;
+    }
+
+    const auto onUpdate = [&](std::string_view text) {
         if (!firstTextAt) {
             firstTextAt = Clock::now();
         }
-        received += delta;
-        updateTranslation(request, received, AnswerStage::Streaming);
+        updateTranslation(request, text, streamBase);
     };
-
-    std::string context;
-    {
-        std::lock_guard<std::mutex> lock(m_mutex);
-        const LineState& line = *request.line;
-        // A shorter caption may have moved some words to the next line.
-        if (request.text.size() >= line.sourceLength) {
-            context = line.shownTranslation;
-        }
-    }
     const std::string answer = m_translator->translate(
         request.text,
         m_sourceLanguage,
         m_settings.targetLanguage,
         context,
-        onDelta
+        onUpdate
     );
-    updateTranslation(request, answer, AnswerStage::Complete);
+    updateTranslation(request, answer);
 
     const auto milliseconds = [&](Clock::duration elapsed) {
         return std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
@@ -159,8 +155,8 @@ void TranslationWorker::translate(const Request& request) {
 
 void TranslationWorker::updateTranslation(
     const Request& request,
-    const std::string& answer,
-    AnswerStage stage
+    std::string_view answer,
+    std::optional<uint64_t> streamBase
 ) {
     if (m_queue.isClosed()) {
         return;
@@ -175,18 +171,15 @@ void TranslationWorker::updateTranslation(
     if (request.requestNumber < line.shownRequest) {
         return;
     }
-
-    const bool answerComplete = stage == AnswerStage::Complete;
-    // Each stream starts from scratch. Wait for it to catch up or finish.
-    const bool newRequest = request.requestNumber != line.shownRequest;
-    const bool shorterAnswer = text.size() < line.shownTranslation.size();
-    if (newRequest && shorterAnswer && !answerComplete) {
+    // If another request changed the line in the meantime, wait for the full answer.
+    if (streamBase && line.shownRequest != *streamBase &&
+        line.shownRequest != request.requestNumber) {
         return;
     }
 
-    const bool textChanged = text != line.shownTranslation;
-    line.shownTranslation = text;
-    line.sourceLength = request.text.size();
+    const bool answerComplete = !streamBase;
+    const bool textChanged = text != line.shown.translation;
+    line.shown = {request.text, text, answerComplete};
     line.shownRequest = request.requestNumber;
     if (textChanged) {
         m_listener.onTranslation(m_pipelineId, request.captionId, request.requestNumber, text);

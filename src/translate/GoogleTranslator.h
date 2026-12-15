@@ -13,8 +13,8 @@ class GoogleTranslator : public Translator {
         const std::string& text,
         const std::string& source,
         const std::string& target,
-        const std::string& shownTranslation,
-        const TextDelta& onDelta = {}
+        const CaptionContext& shown,
+        const TextUpdate& onUpdate = {}
     ) override;
 
   private:

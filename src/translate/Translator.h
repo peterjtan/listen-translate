@@ -15,25 +15,29 @@ struct TranslationSettings;
 
 class Translator {
   public:
-    // Receives each new piece of the answer (a few characters) while it streams in, on the
-    // thread that called translate(). Backends that don't stream never call it.
-    using TextDelta = std::function<void(std::string_view delta)>;
+    // Receives the full translation available so far. Backends stream the first translation
+    // or an append to the displayed text. A replacement is returned when complete.
+    using TextUpdate = std::function<void(std::string_view text)>;
+
+    struct CaptionContext {
+        std::string source;
+        std::string translation;
+        bool complete = false;
+    };
 
     virtual ~Translator() = default;
 
     // Translates `text` from the `source` language into the `target` language. May be called
     // from several threads at once.
-    // `shownTranslation` is what the screen shows for an earlier version of the same line ("" if
-    // nothing yet). A backend that can should keep it where it still fits, so the line doesn't
-    // flicker between different wordings of the same meaning.
-    // Blocks until the answer is complete and returns it, without surrounding spaces.
+    // The context holds the source and translation currently displayed for this caption.
+    // Returns the complete translation, without surrounding spaces.
     // Throws UserFacingError (Problems.h) on failure.
     virtual std::string translate(
         const std::string& text,
         const std::string& source,
         const std::string& target,
-        const std::string& shownTranslation,
-        const TextDelta& onDelta = {}
+        const CaptionContext& shown,
+        const TextUpdate& onUpdate = {}
     ) = 0;
 };
 

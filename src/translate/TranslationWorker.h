@@ -7,6 +7,7 @@
 #include "PipelineListener.h"
 #include "Settings.h"
 #include "Stabilizer.h"
+#include "translate/Translator.h"
 
 #include <chrono>
 #include <cstddef>
@@ -14,11 +15,10 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
-
-class Translator;
 
 class TranslationWorker {
   public:
@@ -30,7 +30,7 @@ class TranslationWorker {
         PipelineListener& listener
     );
 
-    // Stops the threads. Waits for requests in progress to finish (at most the HTTP timeout).
+    // Stops the threads and waits for requests in progress to finish.
     ~TranslationWorker();
 
     // Decides whether this caption needs translating now and, if so, queues it.
@@ -49,8 +49,7 @@ class TranslationWorker {
         // newer answer reaches the screen.
         uint64_t latestQueuedRequest = 0;
         uint64_t shownRequest = 0;
-        std::string shownTranslation;
-        std::size_t sourceLength = 0;
+        Translator::CaptionContext shown;
     };
 
     struct Request {
@@ -62,12 +61,14 @@ class TranslationWorker {
         std::shared_ptr<LineState> line;
     };
 
-    enum class AnswerStage { Streaming, Complete };
-
     void run();
     bool hasNewerRequest(const Request& request);
     void translate(const Request& request);
-    void updateTranslation(const Request& request, const std::string& answer, AnswerStage stage);
+    void updateTranslation(
+        const Request& request,
+        std::string_view answer,
+        std::optional<uint64_t> streamBase = std::nullopt
+    );
 
     std::unique_ptr<Translator> m_translator;
     TranslationSettings m_settings;

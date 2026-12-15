@@ -91,7 +91,7 @@ void WordLookup::lookUp(const std::string& word, std::stop_token stop) {
     if (m_translator != nullptr && !stop.stop_requested()) {
         try {
             entry.translation =
-                m_translator->translate(word, m_sourceLanguage, m_targetLanguage, "");
+                m_translator->translate(word, m_sourceLanguage, m_targetLanguage, {});
             report(entry);
         } catch (const UserFacingError& error) {
             spdlog::warn("Word lookup: {} {}", error.summary(), error.what());

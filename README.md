@@ -172,20 +172,27 @@ aim for captions within about 200 ms with moderate flicker.
 
 For translation, **OpenAI Compatible** streams captions through the OpenAI Responses API
 (`POST <base URL>/responses`). The prompt asks the model to preserve the wording on screen
-where it still fits. The app accepts revisions anywhere in the translation. A new stream replaces
-the previous translation once it catches up in length or finishes. With
+where it still fits. OpenAI Compatible uses the Responses API's JSON Schema format for every
+translation. The first translation streams as it arrives. A new clause can stream as an append
+to a completed translation, and corrections apply as complete replacements. With
 `SPDLOG_LEVEL=debug` the log reports how much shown translation text was still replaced
 ("Translation flicker"). It works with OpenAI and
 any provider offering the Responses API. **Base URL**, **API key**, and **Model** are required.
 Enter the model name your provider supports. The Model field shows `gpt-6-luna` as an example.
 
 Both translation providers reuse HTTP connections between requests. After ten minutes, the next
-request replaces its thread's session and opens a fresh connection.
+request replaces its thread's session and opens a fresh connection. OpenAI Compatible gives
+each request 15 seconds, including the connection and the streamed response. Pausing or
+quitting waits for in-flight requests.
 
 **Request fields (JSON)** are added to every request, as the provider documents them, for
-example `{"temperature": 0.2}`. They can't replace `model`, `instructions`, `input` or `stream`.
+example `{"temperature": 0.2}`. The app controls `model`, `instructions`, `input` and `stream`.
+It also sets `text.format`.
 The default, `{"reasoning": {"effort": "none"}, "store": false}`, turns off the model's
 thinking, which would delay captions; remove `reasoning` for a model that doesn't accept it.
+
+Requests put the translation prompt in a `developer` message before the caption. The built-in
+prompt is shorter than OpenAI's 1,024-token minimum cacheable prefix for GPT-5.6 and later.
 
 Problems (a missing audio device, a failed translation, an unreadable settings file, ...) appear
 as a short message at the top of the caption window for 5 seconds: errors in red, warnings in
