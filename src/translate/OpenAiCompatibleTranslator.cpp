@@ -1,6 +1,7 @@
 #include "translate/OpenAiCompatibleTranslator.h"
 
 #include "Problems.h"
+#include "translate/TranslationSession.h"
 
 #include <exception>
 #include <functional>
@@ -48,15 +49,6 @@ std::string withoutTrailingSlashes(std::string url) {
     return url;
 }
 
-// The calling thread's HTTP session. It is kept between requests so its connection stays open:
-// a new connection costs DNS, TCP and TLS round trips before the model even sees the request
-// (measured against api.openai.com: about 65 ms more per request, up to 150 ms).
-// liboai's Responses::create_stream opens a new connection every time, so it isn't used.
-liboai::netimpl::Session& threadSession() {
-    thread_local liboai::netimpl::Session session;
-    return session;
-}
-
 // Sends `body` as a POST to `url` on this thread's session. Each piece of the answer is passed
 // to `onBytes` as it arrives. Throws UserFacingError if the request fails.
 void postStreaming(
@@ -73,7 +65,9 @@ void postStreaming(
         return true;
     };
 
-    liboai::netimpl::Session& session = threadSession();
+    // Keep the connection between requests. liboai's Responses::create_stream would open a new
+    // one each time (measured against api.openai.com: about 65 ms more per request, up to 150 ms).
+    liboai::netimpl::Session& session = translationSession<liboai::netimpl::Session>();
     // Forgets the previous request's options; the open connection is kept.
     session.ClearContext();
     liboai::netimpl::set_options(

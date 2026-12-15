@@ -1,20 +1,10 @@
 #include "translate/GoogleTranslator.h"
 
 #include "Problems.h"
+#include "translate/TranslationSession.h"
 
 #include <cpr/cpr.h>
 #include <nlohmann/json.hpp>
-
-namespace {
-
-// The calling thread's HTTP session, kept between requests so its connection stays open (a new
-// connection costs DNS, TCP and TLS round trips on every request).
-cpr::Session& threadSession() {
-    thread_local cpr::Session session;
-    return session;
-}
-
-} // namespace
 
 GoogleTranslator::GoogleTranslator(std::string apiKey) :
     m_apiKey(std::move(apiKey)) {
@@ -34,7 +24,7 @@ std::string GoogleTranslator::translate(
         {"format", "text"},
     };
 
-    cpr::Session& session = threadSession();
+    cpr::Session& session = translationSession<cpr::Session>();
     session.SetUrl(cpr::Url{"https://translation.googleapis.com/language/translate/v2"});
     session.SetHeader(
         cpr::Header{

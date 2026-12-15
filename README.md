@@ -179,6 +179,9 @@ of a line as first shown, so a line grows instead of being rephrased on every up
 any provider offering the Responses API. **Base URL**, **API key**, and **Model** are required.
 Enter the model name your provider supports. The Model field shows `gpt-6-luna` as an example.
 
+Both translation providers reuse HTTP connections between requests. After ten minutes, the next
+request replaces its thread's session and opens a fresh connection.
+
 **Request fields (JSON)** are added to every request, as the provider documents them, for
 example `{"temperature": 0.2}`. They can't replace `model`, `instructions`, `input` or `stream`.
 The default, `{"reasoning": {"effort": "none"}, "store": false}`, turns off the model's
