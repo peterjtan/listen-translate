@@ -10,7 +10,7 @@
 
 namespace {
 
-constexpr int s_timeoutMs = 10'000;
+constexpr int s_timeoutMs = 5'000;
 
 std::string instructions(const std::string& source, const std::string& target) {
     return "Translate live speech captions from " + source + " to " + target + ". " +
